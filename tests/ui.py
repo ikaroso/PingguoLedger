@@ -150,6 +150,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(250)
     assert page.locator('.bill').count()==1
     page.set_viewport_size(dict(width=320,height=680))
+    assert page.locator('nav button').all_text_contents()==['＋ 记一笔','账本','统计','设置']
     assert page.evaluate("document.querySelector('nav').scrollWidth<=320")
     page.screenshot(path='out/narrow.png')
     assert page.evaluate('document.body.scrollWidth<=320')
