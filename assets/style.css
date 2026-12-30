@@ -167,7 +167,23 @@ label select{padding:11px 12px;border-radius:12px;background:var(--surface-soft)
 .pill{font-size:12px;font-weight:600;padding:4px 10px;border-radius:14px;white-space:nowrap;flex:none}
 .pill.ok{background:var(--green-soft);color:var(--green-ink)}
 .pill.warn{background:var(--warn-bg);color:var(--warn-ink)}
+.pill.err{background:var(--danger-bg);color:var(--danger)}
 .pill.neutral{background:var(--surface-soft);color:var(--sub)}
+.diagSummary{margin-top:14px;padding:13px 15px;border-radius:16px;border:1px solid var(--line)}
+.diagSummary.ok{background:var(--green-soft);color:var(--green-ink)}
+.diagSummary.warn{background:var(--warn-bg);color:var(--warn-ink)}
+.diagSummary.err{background:var(--danger-bg);color:var(--danger)}
+.diagSummary b{display:block;font-size:15.5px}
+.diagSummary small{display:block;margin-top:3px;color:inherit;opacity:.88;line-height:1.5}
+.diagList{margin-top:12px;background:var(--surface-soft);border-radius:16px;padding:4px 14px}
+.diagRow{padding:11px 0}
+.diagRow+.diagRow{border-top:1px solid var(--line)}
+.diagRow b{font-size:14.5px}
+.diagRow p{margin:4px 0 0;font-size:12.5px;line-height:1.55}
+.diagAct{min-height:32px;margin-top:4px;font-size:13px}
+.diagFoot{margin-top:12px;gap:8px;flex-wrap:wrap}
+.diagFoot small{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px}
+.diagFoot button{min-height:34px;font-size:13px}
 .chev{font-style:normal;font-size:20px;color:var(--sub);line-height:1;flex:none}
 .noteList{display:grid;gap:12px}
 .noteItem{display:flex;align-items:flex-start;gap:10px}

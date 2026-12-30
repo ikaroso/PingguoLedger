@@ -8,7 +8,7 @@ with sync_playwright() as driver:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""let data=[],seq=0; window.Ledger={
       inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
-      appInfo:()=>JSON.stringify(['1.7.3',25,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['1.7.4',26,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
       review:()=>true,delay:()=>200,timeout:()=>0,
@@ -127,7 +127,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','1.7.3','Build 25','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','1.7.4','Build 26','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -166,7 +166,28 @@ with sync_playwright() as driver:
     page.click('.wide')
     assert '已跳过' in page.inner_text('#report')
     page.get_by_text('查看真实服务诊断',exact=False).click()
-    assert '已连接' in page.inner_text('main')
+    assert '已连接' in page.inner_text('main') and '1000' in page.inner_text('main')
+    page.evaluate("""()=>{
+      const ts=new Date('2026-12-30T17:15:08').getTime()
+      const list=[[ts,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]
+      for(let i=1;i<65;i++)list.push([ts-i*60000,'微信','通知','已自动记账'])
+      Ledger.diagnostics=()=>JSON.stringify([true,true,list])
+      Ledger.diagnose=()=>JSON.stringify({notifyGrant:true,notifyLive:true,accessGrant:false,accessLive:false,overlay:false,canNotify:true,channelOk:true,batteryOk:false,review:true,prompts:true,delay:200,timeout:0,pending:1,device:'Xiaomi 24031PN0DC · Android 15 (API 35)'})
+      refresh()
+    }""")
+    assert '共 65 条' in page.inner_text('main')
+    assert '2026-12-30 17:15:08' in page.inner_text('.event')
+    assert page.locator('.event').count()==50
+    page.click('#diagMore')
+    assert page.locator('.event').count()==65
+    page.click('#runDiagnose')
+    diag_text=page.inner_text('#diagResult')
+    for expected in ('发现 2 项关键问题','悬浮窗权限','近期弹窗异常','省电与后台保活','Xiaomi 24031PN0DC'):
+        assert expected in diag_text, expected
+    page.wait_for_timeout(150)
+    page.screenshot(path='out/diagnosis.png')
+    page.click('#copyDiag')
+    assert '苹果小账本 v1.7.4' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.click('#home')
     page.wait_for_selector('.empty')
     page.evaluate("""()=>{Ledger.inbox=()=>2;Ledger.pendingRows=()=>JSON.stringify([[1,'微信',Date.now(),0,''],[2,'支付宝',Date.now(),1234,'购物']]);refresh()}""")

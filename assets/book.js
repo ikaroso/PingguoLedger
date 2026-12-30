@@ -41,7 +41,7 @@ let tab=0,month=new Date(),rows=[],timer
 month.setDate(1);month.setHours(0,0,0,0)
 const shift=n=>new Date(month.getFullYear(),month.getMonth()+n,1)
 function move(n){limit=50;month=shift(n);refresh()}
-function go(n){limit=50;query='';tab=n;refresh();window.scrollTo(0,0)}
+function go(n){limit=50;diagLimit=50;query='';tab=n;refresh();window.scrollTo(0,0)}
 function back(){if($('sheet').open){$('sheet').close();return true}if(tab){go(tab>=3&&tab!==5?2:0);return true}return false}
 function refresh(){
  let a=Ledger.enabled(0),b=Ledger.enabled(1)

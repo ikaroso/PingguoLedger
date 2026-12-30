@@ -1,4 +1,4 @@
-let limit=50,query='',searchTimer
+let limit=50,diagLimit=50,diagChecked=false,lastDiagText='',query='',searchTimer
 function filterRows(text){
  query=text.trim().toLowerCase()
  limit=50
@@ -59,15 +59,71 @@ function diagnosis(a,b){
  const [notify,access,events]=JSON.parse(Ledger.diagnostics())
  const status=(enabled,live)=>!enabled?'未授权':live?'已连接':'已授权，等待连接'
  $('main').innerHTML=returnLink+'<div class="row"><h2>识别诊断</h2><button class="link" onclick="refresh()">刷新</button></div>'+
+ '<section class="box" id="diagBox"><div class="row"><h3>一键诊断</h3><span class="pill neutral">自动体检</span></div>'+
+ '<p>一键检测通知权限、服务连接、悬浮窗、省电限制、横幅通知及近期异常日志，直接定位不记账或不弹窗原因。</p>'+
+ '<button class="primary wide" id="runDiagnose" onclick="runSelfCheck()">'+icon('诊断')+'开始一键诊断</button>'+
+ '<div id="diagResult"></div></section>'+
  '<div class="box"><div class="row">通知监听<b>'+status(a,notify)+'</b></div><br><div class="row">付款页识别<b>'+status(b,access)+'</b></div><p>若一直等待连接，请在系统设置中重新开启对应服务。</p></div>'+
  '<div class="box"><h3>后台弹窗测试</h3><p>应用退到后台，3 秒后尝试弹出模拟确认窗，不写入账本。返回此页可查看窗口状态；若未获得焦点，请检查「后台弹出界面」权限。</p><div class="row"><button class="link" onclick="Ledger.testBackground()">开始后台测试 ›</button><button class="link" onclick="Ledger.settings(5)">检查后台弹出权限 ›</button></div></div>'+
  '<div class="box"><h3>漏记补录</h3><p>检查近 24 小时仍在通知栏的交易提醒。微信无金额消息只会加入待确认。</p><button class="link" onclick="checkPending()">检查支付宝通知 ›</button><button class="link" onclick="checkWx()">检查微信支付通知 ›</button><div id="pending"></div></div>'+
- '<div class="row"><h3>近期处理记录</h3><button class="link" onclick="Ledger.clearDiagnostics();refresh()">清空</button></div>'+
- '<p>仅在内存中保留最近 20 条，进程结束后清空。模拟测试不计入这里。</p>'+
- (events.length?events.map(([ts,src,type,reason])=>{
+ '<div class="row"><h3>近期处理记录 · 共 '+events.length+' 条</h3><button class="link" onclick="Ledger.clearDiagnostics();diagLimit=50;refresh()">清空</button></div>'+
+ '<p>仅在内存中保留最近 1000 条（含年月日与时分秒，满后按先进先出淘汰最早记录），进程结束后清空。模拟测试不计入这里。</p>'+
+ (events.length?events.slice(0,diagLimit).map(([ts,src,type,reason])=>{
    const d=new Date(ts)
-   return '<div class="box event"><small>'+time(d)+':'+pad(d.getSeconds())+' · '+src+' · '+type+'</small><h3>'+escapeText(reason)+'</h3></div>'
- }).join(''):'<div class="box"><h3>暂无识别记录</h3><p>付款后返回这里查看。若仍为空，请检查付款通知是否包含详情，以及成功页是否有可读取的文字。</p></div>')
+   return '<div class="box event"><small>'+day(d)+' '+time(d)+':'+pad(d.getSeconds())+' · '+escapeText(src)+' · '+escapeText(type)+'</small><h3>'+escapeText(reason)+'</h3></div>'
+ }).join('')+(events.length>diagLimit?'<button class="link more" id="diagMore" onclick="diagLimit+=100;refresh()">加载更多 · 剩余 '+(events.length-diagLimit)+' 条</button>':''):'<div class="box"><h3>暂无识别记录</h3><p>付款后返回这里查看。若仍为空，请检查付款通知是否包含详情，以及成功页是否有可读取的文字。</p></div>')
+ if(diagChecked)renderSelfCheck(events)
+}
+function runSelfCheck(){
+ diagChecked=true
+ const [,,events]=JSON.parse(Ledger.diagnostics())
+ renderSelfCheck(events)
+}
+function copyDiagReport(btn){
+ if(!lastDiagText)return
+ if(Ledger.copy)Ledger.copy(lastDiagText)
+ else if(navigator.clipboard)navigator.clipboard.writeText(lastDiagText).catch(()=>{})
+ toast('已复制诊断报告（不含金额与账单隐私）')
+ if(btn){btn.textContent='已复制报告 ✓';setTimeout(()=>{if(btn.isConnected)btn.textContent='复制诊断报告'},1800)}
+}
+function renderSelfCheck(events){
+ const box=$('diagResult')
+ if(!box)return
+ const raw=Ledger.diagnose?JSON.parse(Ledger.diagnose()):{
+   notifyGrant:Ledger.enabled(0),notifyLive:true,accessGrant:Ledger.enabled(1),accessLive:true,
+   overlay:Ledger.overlay(),canNotify:Ledger.canNotify?Ledger.canNotify():true,channelOk:true,
+   batteryOk:false,review:Ledger.review(),prompts:Ledger.prompts(),delay:Ledger.delay(),
+   timeout:Ledger.timeout(),pending:Ledger.inbox(),device:'当前设备'
+ }
+ const items=[]
+ const add=(level,title,state,detail,actionText,actionCode)=>items.push({level,title,state,detail,actionText,actionCode})
+ if(!raw.notifyGrant)add('err','通知识别权限','未开启','未授予通知使用权，无法自动捕获微信/支付宝付款通知。','去开启',0)
+ else if(!raw.notifyLive)add('err','通知监听服务','未连接','已授权但服务未连接（已尝试自动重连）。若仍未恢复，请重开通知使用权并取消省电限制。','去重开',0)
+ else add('ok','通知识别与连接','正常','已授权且监听服务在线。请确认微信、支付宝通知未隐藏详情。')
+ if(!raw.overlay)add('err','悬浮窗权限','未开启','缺少悬浮窗权限，付款后无法跨应用弹出确认小窗。','去开启',2)
+ else add('ok','悬浮窗权限','已开启','系统悬浮窗已授权。小米/OPPO/vivo 若仍不弹，请检查「后台弹出界面」。','查后台弹出',5)
+ if(!raw.canNotify||!raw.channelOk)add('warn','横幅通知兜底','未开启','悬浮窗被支付页或系统屏蔽时将无法发送顶部横幅提醒。','去开启',4)
+ else add('ok','横幅通知兜底','正常','悬浮窗受阻时将自动发顶部提醒，点击直达确认窗。')
+ if(!raw.batteryOk)add('warn','省电与后台保活','受限风险','应用未加入电池优化白名单，锁屏或后台久放可能断连、延迟弹窗。建议设为「无限制」。','去设置',6)
+ else add('ok','省电与后台保活','无限制','已忽略电池优化，后台存活更稳定。')
+ add('info','开机自启动','建议核对','已内置开机与更新自启动；小米、华为等机型建议在系统自启动管理中放行。','去检查',3)
+ if(raw.accessGrant&&!raw.accessLive)add('warn','付款成功页识别','未连接','无障碍已授权但连接已断，可能被系统回收。','去检查',1)
+ else add('info','付款成功页识别（可选）',raw.accessGrant?'已连接':'未开启',raw.accessGrant?'无障碍服务在线，可在无通知时辅助识别付款页。':'仅在收不到付款通知时建议开启，平时关闭更省电。',raw.accessGrant?'':'去开启',1)
+ const recent=(events||[]).slice(0,20)
+ const blocked=recent.find(e=>/未获焦点|暂屏蔽|后台弹出|系统关闭|小窗不可用|后台弹窗失败/.test(e[3]))
+ if(blocked)add('err','近期弹窗异常','检测到拦截','最近记录：'+blocked[3]+'。常见原因为支付页保护或未开「后台弹出界面」。','查后台弹出',5)
+ if(!raw.review&&!raw.prompts)add('warn','入账与弹窗设置','弹窗已关','当前为自动入账且已关闭补记弹窗，如需每笔弹窗请在设置切回「逐笔确认」。')
+ if(raw.pending>0)add('info','待确认队列','待处理 '+raw.pending+' 笔','已有付款进入待确认列表，可直接前往确认记账。','去确认',-5)
+ const errs=items.filter(x=>x.level==='err').length,warns=items.filter(x=>x.level==='warn').length
+ const verdictCls=errs?'err':warns?'warn':'ok'
+ const verdictTitle=errs?'发现 '+errs+' 项关键问题'+(warns?' · '+warns+' 项建议优化':''):warns?'基本可用 · '+warns+' 项建议优化':'全部关键项正常'
+ const verdictSub=errs?'请优先处理下方标红项；改完后点「开始一键诊断」复检。':warns?'可正常使用；优化标黄项可显著提升后台弹窗稳定性。':'权限与服务均已就绪；若仍不弹，可运行下方「后台弹窗测试」实测。'
+ const [ver,code]=appMeta()
+ lastDiagText=['苹果小账本 v'+ver+' (Build '+code+') 诊断报告','设备：'+(raw.device||'未知'),'模式：'+(raw.review?'逐笔确认':'自动入账')+' · 延迟 '+raw.delay/1000+'s · 收起 '+raw.timeout/1000+'s','结论：'+verdictTitle,'---',...items.map(x=>'['+x.state+'] '+x.title+'：'+x.detail),...(recent.length?['--- 最近记录 ---',...recent.slice(0,5).map(([ts,src,type,r])=>{const d=new Date(ts);return day(d)+' '+time(d)+':'+pad(d.getSeconds())+' '+src+'/'+type+' '+r})]:[])].join('\n')
+ const pillMap={ok:'ok',warn:'warn',err:'err',info:'neutral'}
+ box.innerHTML='<div class="diagSummary '+verdictCls+'"><b>'+verdictTitle+'</b><small>'+verdictSub+'</small></div>'+
+   '<div class="diagList">'+items.map(x=>'<div class="diagRow"><div class="row"><b>'+escapeText(x.title)+'</b><span class="pill '+pillMap[x.level]+'">'+escapeText(x.state)+'</span></div><p>'+escapeText(x.detail)+'</p>'+(x.actionText?'<button class="link diagAct" onclick="'+(x.actionCode===-5?'go(5)':'Ledger.settings('+x.actionCode+')')+'">'+x.actionText+' ›</button>':'')+'</div>').join('')+
+   '</div><div class="row diagFoot"><small>'+escapeText(raw.device||'')+'</small><button class="link" id="copyDiag" onclick="copyDiagReport(this)">复制诊断报告</button></div>'
 }
 function checkPending(){
  const raw=Ledger.pending(0,0)

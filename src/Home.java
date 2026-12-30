@@ -135,7 +135,7 @@ public class Home extends Activity {
      return new org.json.JSONArray().put(version).put(code).put(getPackageName()).toString();
    }
    @JavascriptInterface public void copy(String text){
-     if(text==null||text.length()>200)return;
+     if(text==null||text.length()>8000)return;
      runOnUiThread(()->{
        try{
          ClipboardManager cm=getSystemService(ClipboardManager.class);
@@ -203,6 +203,40 @@ public class Home extends Activity {
    }
    @JavascriptInterface public String diagnostics(){return Diagnostics.read();}
    @JavascriptInterface public void clearDiagnostics(){Diagnostics.clear();}
+   @JavascriptInterface public String diagnose(){
+     boolean notifyGrant=enabled(0);
+     if(notifyGrant&&!Diagnostics.notifications)Receipts.rebind(Home.this);
+     boolean accessGrant=enabled(1);
+     boolean ov=Settings.canDrawOverlays(Home.this);
+     NotificationManager nm=getSystemService(NotificationManager.class);
+     boolean notifyOut=nm!=null&&nm.areNotificationsEnabled();
+     boolean channelOk=notifyOut;
+     if(nm!=null){
+       NotificationChannel ch=nm.getNotificationChannel("pending_bill");
+       if(ch!=null&&ch.getImportance()==NotificationManager.IMPORTANCE_NONE)channelOk=false;
+     }
+     android.os.PowerManager pm=getSystemService(android.os.PowerManager.class);
+     boolean batteryOk=pm!=null&&pm.isIgnoringBatteryOptimizations(getPackageName());
+     String device=android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+" · Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")";
+     try{
+       return new org.json.JSONObject()
+         .put("notifyGrant",notifyGrant)
+         .put("notifyLive",Diagnostics.notifications)
+         .put("accessGrant",accessGrant)
+         .put("accessLive",Diagnostics.pages)
+         .put("overlay",ov)
+         .put("canNotify",notifyOut)
+         .put("channelOk",channelOk)
+         .put("batteryOk",batteryOk)
+         .put("review",Prompt.review())
+         .put("prompts",Prompt.enabled(Home.this))
+         .put("delay",Prompt.delay())
+         .put("timeout",Prompt.timeout())
+         .put("pending",book.countPending())
+         .put("device",device)
+         .toString();
+     }catch(org.json.JSONException e){return "{}";}
+   }
    @JavascriptInterface public String rows(long start,long end){return book.list(start,end);}
    @JavascriptInterface public boolean save(long id,long cents,String cat,String note,long time){
      try{return book.save(id,cents,cat,note,"手动",time);}catch(Exception e){return false;}
@@ -250,10 +284,15 @@ public class Home extends Activity {
      try{startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));}
      catch(Exception e){openAppPermissions();}
    }
+   private void openAppDetails(){
+     try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}
+     catch(Exception e){Toast.makeText(Home.this,"请在系统应用设置中将省电策略设为无限制",Toast.LENGTH_LONG).show();}
+   }
    @JavascriptInterface public void settings(int type){
      runOnUiThread(()->{
        try{
-         if(type==5)openAppPermissions();
+         if(type==6)openAppDetails();
+         else if(type==5)openAppPermissions();
          else if(type==4)openNotifySettings();
          else if(type==3)openAutoStart();
          else if(type==2)startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));

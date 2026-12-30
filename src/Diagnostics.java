@@ -4,6 +4,7 @@ import org.json.JSONArray;
 import android.os.SystemClock;
 
 final class Diagnostics {
+ static final int LIMIT=1000;
  static volatile boolean notifications, pages;
  private static final java.util.ArrayDeque<JSONArray> history=new java.util.ArrayDeque<>();
  private static String last="";
@@ -19,7 +20,7 @@ final class Diagnostics {
  static synchronized void popup(String source,String reason){add(source,"确认窗",reason);}
  static synchronized void system(String reason){add("系统","自启动",reason);}
  private static void add(String source,String type,String reason){
-   if(history.size()>=20)history.removeLast();
+   while(history.size()>=LIMIT)history.removeLast();
    history.addFirst(new JSONArray().put(System.currentTimeMillis()).put(source).put(type).put(reason));
  }
  static synchronized String read(){
