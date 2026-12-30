@@ -209,24 +209,35 @@ final class Prompt {
    info.setText(info(item,preview));
    info.setTextColor(0xff47675e);info.setTextSize(13);form.addView(info);
    EditText value=new EditText(themed);
-   value.setHint("¥  0.00");value.setTextSize(28);value.setTextColor(0xff135e4d);
+   value.setTextSize(28);value.setTextColor(0xff135e4d);value.setHintTextColor(0xff93a8a0);
+   value.setBackground(null);value.setPadding(dp/4,dp/3,dp/3,dp/3);
    value.setSingleLine();value.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
    if(item.cents>0)value.setText(amount(item.cents));
    LinearLayout cash=new LinearLayout(themed);
    cash.setGravity(Gravity.CENTER_VERTICAL);
+   cash.setBackground(round(0xfff2f5f0,dp*2/3));cash.setPadding(dp*2/3,dp/6,dp/2,dp/6);
    cash.addView(label(themed,"¥ ",green,22,true));value.setHint("0.00");
-   cash.addView(value,new LinearLayout.LayoutParams(0,-2,1));form.addView(cash);
+   cash.addView(value,new LinearLayout.LayoutParams(0,-2,1));
+   LinearLayout.LayoutParams fieldGap=new LinearLayout.LayoutParams(-1,-2);
+   fieldGap.topMargin=dp/2;
+   form.addView(cash,fieldGap);
    Spinner category=new Spinner(themed);
    ArrayAdapter<String> adapter=new ArrayAdapter<>(themed,android.R.layout.simple_spinner_item,
      new String[]{"自动分类","餐饮","交通","购物","居家","娱乐","医疗","学习","其他"});
    adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-   category.setAdapter(adapter);if(item.cents>0)select(category,item.category);form.addView(category,-1,dp*2);
+   category.setAdapter(adapter);if(item.cents>0)select(category,item.category);
+   category.setBackground(round(0xfff2f5f0,dp*2/3));category.setPadding(dp/2,0,dp/2,0);
+   LinearLayout.LayoutParams spinGap=new LinearLayout.LayoutParams(-1,dp*11/5);
+   spinGap.topMargin=dp/2;
+   form.addView(category,spinGap);
    EditText note=new EditText(themed);
-   note.setHint("备注（选填）");note.setSingleLine();note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
-   form.addView(note);
+   note.setHint("备注（选填）");note.setHintTextColor(0xff8fa39b);note.setTextColor(ink);
+   note.setBackground(round(0xfff2f5f0,dp*2/3));note.setPadding(dp*2/3,dp/2,dp*2/3,dp/2);
+   note.setSingleLine();note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
+   form.addView(note,fieldGap);
    Calendar when=Calendar.getInstance();when.setTimeInMillis(item.stamp);
    TextView hint=new TextView(themed);
-   hint.setTextColor(0xff135e4d);form.addView(hint);
+   hint.setTextColor(0xff135e4d);hint.setPadding(dp/4,dp/3,0,0);form.addView(hint);
    note.addTextChangedListener(new android.text.TextWatcher(){
      public void beforeTextChanged(CharSequence s,int start,int count,int after){}
      public void onTextChanged(CharSequence s,int start,int before,int count){}

@@ -27,7 +27,8 @@ function renderRows(){
    const partial=found.length>limit && k===day(new Date(found[limit][5]))
    html+='<div class="row day">'+(k===today?'今天 · ':'')+k.slice(5).replace('-','月')+'日<span>'+(partial?'已显示部分 · ':query?'匹配项 · ':'')+'支出 '+money(-sum)+'</span></div><div class="box list">'
    for(const [id,n,c,note,src,t] of list){
-     html+='<button class="bill" data-id="'+id+'" onclick="edit('+id+')"><i class="ic">'+icon(c)+'</i><span>'+escapeText(note||c)+'<small>'+time(new Date(t))+' · '+src+(note?' · '+escapeText(c):'')+'</small></span><b class="'+(n>0?'income':'')+'">'+(n>0?'+':'−')+money(Math.abs(n))+'</b></button>'
+     const tone=catColor(c)
+     html+='<button class="bill" data-id="'+id+'" onclick="edit('+id+')"><i class="ic" style="--ic-bg:'+tone+'22;--ic-fg:'+tone+'">'+icon(c)+'</i><span>'+escapeText(note||c)+'<small>'+time(new Date(t))+' · '+src+(note?' · '+escapeText(c):'')+'</small></span><b class="'+(n>0?'income':'')+'">'+(n>0?'+':'−')+money(Math.abs(n))+'</b></button>'
    }
    html+='</div>'
  }

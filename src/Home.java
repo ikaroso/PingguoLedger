@@ -14,12 +14,13 @@ public class Home extends Activity {
  Book book;
  protected void onCreate(Bundle state){
    super.onCreate(state);
-   getWindow().setStatusBarColor(0xfff6f7f2);
-   getWindow().setNavigationBarColor(0xffffffff);
-   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+   boolean dark=(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
+   getWindow().setStatusBarColor(dark?0xff0f1714:0xfff4f6f1);
+   getWindow().setNavigationBarColor(dark?0xff18231f:0xffffffff);
+   if(!dark)getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
    book=Book.of(this);
    web=new WebView(this);
-   web.setBackgroundColor(0xfff6f7f2);
+   web.setBackgroundColor(dark?0xff0f1714:0xfff4f6f1);
    WebSettings s=web.getSettings();
    s.setJavaScriptEnabled(true);
    s.setBlockNetworkLoads(true);

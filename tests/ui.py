@@ -8,7 +8,7 @@ with sync_playwright() as driver:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""let data=[],seq=0; window.Ledger={
       inbox:()=>0,prompts:()=>true,overlay:()=>false,
-      appInfo:()=>JSON.stringify(['1.6.10',21,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['1.7.0',22,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
       review:()=>true,delay:()=>200,timeout:()=>0,
@@ -48,6 +48,8 @@ with sync_playwright() as driver:
     assert '<b>地铁</b>' in page.inner_text('.bill')
     page.click('#stats')
     assert '100.0%' in page.inner_text('main')
+    assert page.locator('.donut circle').count()>=2
+    page.screenshot(path='out/stats.png')
     page.click('#home')
     touch=page.context.new_cdp_session(page)
     def hold(move=False):
@@ -105,7 +107,7 @@ with sync_playwright() as driver:
     page.click('#home')
     page.click('#settings')
     assert page.inner_text('main')==settings_page and page.is_visible('#settings.active')
-    titles=['通知识别','悬浮窗权限','开机自启动','付款成功页识别','入账方式','付款弹窗时间','模拟付款测试','识别诊断','识别范围','导出账本（CSV）','关于苹果小账本']
+    titles=['通知识别','悬浮窗权限','开机自启动','付款成功页识别','入账方式','付款弹窗时间','模拟付款测试','识别诊断','导出账本（CSV）','识别范围','关于苹果小账本']
     offsets=[settings_page.index(t) for t in titles]
     assert offsets==sorted(offsets)
     page.screenshot(path='out/settings-top.png')
@@ -122,7 +124,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','1.6.10','Build 21','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','1.7.0','Build 22','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -195,6 +197,14 @@ with sync_playwright() as driver:
     page.wait_for_timeout(220)
     page.screenshot(path='out/about-narrow.png')
     page.click('.aboutActions .primary')
+    page.emulate_media(color_scheme='dark')
+    page.set_viewport_size(dict(width=390,height=844))
+    page.click('#home')
+    page.wait_for_timeout(200)
+    page.screenshot(path='out/home-dark.png')
+    page.click('#settings')
+    page.wait_for_timeout(200)
+    page.screenshot(path='out/settings-dark.png')
     assert not errors, errors
     print('UI tests passed')
     browser.close()

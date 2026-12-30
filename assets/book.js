@@ -1,6 +1,13 @@
 const $=id=>document.getElementById(id),pad=x=>String(x).padStart(2,'0'),money=n=>(n/100).toFixed(2)
+const signedYuan=n=>(n<0?'−':'')+'¥ '+money(Math.abs(n))
 const day=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),time=d=>pad(d.getHours())+':'+pad(d.getMinutes())
 const escapeText=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const tones={
+ 餐饮:'#df7f3c',交通:'#4688c7',购物:'#dc6672',居家:'#4b9b73',
+ 娱乐:'#8b6fc7',医疗:'#3a9fa2',学习:'#c4922f',其他:'#738781',
+ 工资:'#279668',奖金:'#d48a2c',兼职:'#547fc2'
+}
+const catColor=c=>tones[c.split('·')[0]]||'#246d58'
 const paths={
  待确认:'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20M12 6v6l4 2',
  账本:'M4 19V5Q4 3 6 3H20V21H6Q4 21 4 19T6 17H20 M9 8H15M9 12H12',
@@ -8,6 +15,14 @@ const paths={
  设置:'M12 3L20 6V12Q20 17 12 21Q4 17 4 12V6Z M9 12L11 14L16 9',
  调节:'M3 6H6M12 6H21M3 17H12M18 17H21M6 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M12 17a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
  关于:'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20M12 16v-4M12 8v.01',
+ 搜索:'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0 -14M20 20l-4.2-4.2',
+ 通知:'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
+ 悬浮窗:'M3 5h18v14H3ZM12 10h7v6h-7Z',
+ 自启动:'M12 3v8M7.5 6.3A7 7 0 1 0 16.5 6.3',
+ 付款页:'M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM9 12l2 2l4-4',
+ 模拟:'M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3',
+ 诊断:'M3 12h4l2.5-6l4 12l2.5-6H21',
+ 导出:'M12 3v12M8 11l4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
  餐饮:'M4 3V9Q7 13 10 9V3 M7 3V21 M18 21V3Q13 5 14 14H18',
  交通:'M3 17V10L6 5H18L21 10V17Z M3 10H21M6 14H8M16 14H18M6 18V20M18 18V20',
  购物:'M4 8H20L21 21H3Z M8 10V6A4 4 0 0 1 16 6V10',
@@ -43,18 +58,24 @@ function refresh(){
  if(tab===3){simulation();return}
  if(tab===4){diagnosis(a,b);return}
  if(tab===2){
+ const ov=Ledger.overlay()
  const cards=[
-   ['通知识别',0,a?'已开启 ›':'去开启 ›','在通知使用权中允许苹果小账本。系统会授予读取全部通知的权限，应用仅处理微信和支付宝的付款提示。请允许这两个应用显示通知详情。'],
-   ['悬浮窗权限',2,Ledger.overlay()?'已开启 ›':'去开启 ›','授权后可在微信、支付宝付款完成时跨应用弹出确认或补记小窗。未授权或被系统拦截时，仍可回到账本首页处理待确认记录。'],
-   ['开机自启动',3,'系统设置 ›','已支持开机及更新后自动恢复通知服务。在小米、华为等机型上，建议同时在系统自启动管理中允许苹果小账本，避免重启或后台清理后断连。'],
-   ['付款成功页识别 · 可选',1,b?'已开启 ›':'去开启 ›','在无障碍的已下载服务中选择苹果小账本。授权后可读取微信和支付宝的界面文字，寻找付款成功页。仅在通知不完整时建议开启。']
+   ['通知识别','通知','#2d8a68',0,a?'已开启':'去开启',a?'ok':'warn','读取微信、支付宝付款通知，请开启通知详情'],
+   ['悬浮窗权限','悬浮窗','#4688c7',2,ov?'已开启':'去开启',ov?'ok':'warn','付款完成时跨应用弹出确认或补记小窗'],
+   ['开机自启动','自启动','#d48a2c',3,'系统设置','neutral','已内置开机与更新自启动，小米等机型建议放行'],
+   ['付款成功页识别 · 可选','付款页','#7b6ec4',1,b?'已开启':'去开启',b?'ok':'neutral','通知缺失时通过无障碍读取付款成功页']
  ]
- $('main').innerHTML='<button class="link" onclick="go(0)">‹ 返回账本</button><h2>自动记账</h2>'+
- cards.map(([t,i,action,desc])=>'<div class="box"><div class="row"><h3>'+t+'</h3><button class="link" onclick="Ledger.settings('+i+')">'+action+'</button></div><p>'+desc+'</p></div>').join('')+
+ $('main').innerHTML='<button class="link" onclick="go(0)">‹ 返回账本</button><h2>自动记账与设置</h2>'+
+ '<div class="secLabel">权限与服务</div><section class="box groupCard">'+
+ cards.map(([t,ic,tone,i,state,cls,desc])=>'<button class="settingRow" onclick="Ledger.settings('+i+')"><i class="ic sm" style="--ic-bg:'+tone+'22;--ic-fg:'+tone+'">'+icon(ic)+'</i><span class="settingText"><h3>'+t+'</h3><small>'+desc+'</small></span><span class="pill '+cls+'">'+state+'</span><em class="chev">›</em></button>').join('')+
+ '</section><div class="secLabel">记账与弹窗</div>'+
  paymentOptions()+
- '<div class="tools"><button onclick="go(3)">模拟付款测试 ›</button><button onclick="go(4)">识别诊断 ›</button></div>'+
- '<div class="box"><h3>识别范围</h3><p>仅记录能明确识别金额的人民币支出。隐藏金额、红包、转账、退款等请手动记录。相同渠道、金额在 60 秒内会合并，连续付款请核对。</p><h3>完全离线</h3><p>不保存通知和页面原文。账本只存本机，卸载会清空。可随时在系统设置撤销授权。</p></div>'+
+ '<div class="secLabel">工具与备份</div>'+
+ '<div class="tools"><button onclick="go(3)">'+icon('模拟')+'模拟付款测试 ›</button><button onclick="go(4)">'+icon('诊断')+'识别诊断 ›</button></div>'+
  exportCard()+
+ '<div class="secLabel">隐私与关于</div>'+
+ '<div class="box noteList"><div class="noteItem"><i class="ic sm" style="--ic-bg:#2d8a6822;--ic-fg:#2d8a68">'+icon('设置')+'</i><div><h3>识别范围</h3><p>仅记录明确金额的人民币支出；红包、转账、退款等请手动记录，60 秒内同渠道同金额自动合并。</p></div></div>'+
+ '<div class="noteItem"><i class="ic sm" style="--ic-bg:#4688c722;--ic-fg:#4688c7">'+icon('账本')+'</i><div><h3>完全离线</h3><p>无联网权限，不保存通知原文；账本仅存本机，卸载会清空，建议定期导出 CSV 备份。</p></div></div></div>'+
  aboutCard();return}
  rows=JSON.parse(Ledger.rows(+month,+shift(1)))
  let out=0,inc=0,cats={}
@@ -65,16 +86,16 @@ function refresh(){
  }
  let options=''
  for(let i=-24;i<=12;i++){let d=shift(i);options+='<option value="'+i+'" '+(i===0?'selected':'')+'>'+d.getFullYear()+'年 '+(d.getMonth()+1)+'月</option>'}
- let html='<section class="card">'+art+'<div class="month"><button onclick="move(-1)">‹</button><select onchange="move(+this.value)">'+options+'</select><button onclick="move(1)">›</button></div><small>本月支出</small><div class="total"><span>¥</span>'+money(out)+'</div><div class="split"><div><small>收入</small><b>¥ '+money(inc)+'</b></div><div><small>结余</small><b>¥ '+money(inc-out)+'</b></div></div></section>'
+ let html='<section class="card">'+art+'<div class="month"><button onclick="move(-1)">‹</button><select onchange="move(+this.value)">'+options+'</select><button onclick="move(1)">›</button></div><small>本月支出</small><div class="total"><span>¥</span>'+money(out)+'</div><div class="split"><div><small>收入</small><b>¥ '+money(inc)+'</b></div><div><small>结余</small><b>'+signedYuan(inc-out)+'</b></div></div></section>'
  if(tab===1){
  html+='<h2>支出分类</h2>'
- if(!out)html+='<div class="box">本月暂无支出</div>'
- else html+='<div class="box">'+Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([c,n])=>'<div class="row"><h3>'+escapeText(c)+'　<small>'+(100*n/out).toFixed(1)+'%</small></h3><b>¥ '+money(n)+'</b></div><div class="bar"><div style="width:'+100*n/out+'%"></div></div>').join('')+'</div>'
+ if(!out)html+='<div class="box empty">本月暂无支出</div>'
+ else html+=statsPanel(cats,out)
  }else{
  if(waiting)html+='<button class="pendingBanner" onclick="go(5)"><i>'+icon('待确认')+'</i><span><b>'+waiting+' 笔付款待确认</b><small>暂未计入支出</small></span><em>去确认 ›</em></button>'
  html+=budgetCard(out)
  html+='<div class="row"><h2>收支明细</h2><small id="count"></small></div>'
- if(rows.length)html+='<input type="search" id="search" placeholder="搜索备注、分类、渠道或金额" maxlength="80" oninput="filterRows(this.value)">'
+ if(rows.length)html+='<div class="searchWrap">'+icon('搜索')+'<input type="search" id="search" placeholder="搜索备注、分类、渠道或金额" maxlength="80" oninput="filterRows(this.value)"></div>'
  html+='<div id="results"></div>'
  }
  $('main').innerHTML=html
@@ -125,7 +146,7 @@ function choose(s,c){
  category=c||'其他'
  const list=s<0?['餐饮','交通','购物','居家','娱乐','医疗','学习','其他']:['工资','奖金','兼职','其他']
  $('minus').className=s<0?'active':'';$('plus').className=s>0?'active':''
- $('cats').innerHTML=list.map(k=>'<button onclick="choose(sign,this.textContent)">'+icon(k)+k+'</button>').join('')
+ $('cats').innerHTML=list.map(k=>'<button style="--tone:'+catColor(k)+'" onclick="choose(sign,this.textContent)">'+icon(k)+k+'</button>').join('')
  infer(false)
 }
 function done(msg,cents,memo){
@@ -195,5 +216,9 @@ function save(){
  month=new Date(t.getFullYear(),t.getMonth(),1);done(current?'修改成功':'记账成功',cents,memo||category)
  }else $('err').textContent='保存失败，请检查存储空间'
 }
+$('sheet').addEventListener('click',e=>{
+ if(e.target===$('sheet')&&$('sheet').dataset.dismiss==='backdrop')back()
+})
+$('sheet').addEventListener('close',()=>{delete $('sheet').dataset.dismiss})
 refresh()
 
