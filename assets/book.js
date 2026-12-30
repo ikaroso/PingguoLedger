@@ -112,12 +112,14 @@ function choose(s,c){
  $('cats').innerHTML=list.map(k=>'<button onclick="choose(sign,this.textContent)">'+icon(k)+k+'</button>').join('')
  infer(false)
 }
-function done(msg){
- back();go(0);toast(msg)
+function done(msg,cents,memo){
+ back();go(0)
+ const detail=(cents<0?'−':'+')+'¥'+money(Math.abs(cents))+' · '+memo
+ toast(msg+'\n'+detail,3200)
 }
-function toast(msg){
+function toast(msg,duration=1500){
  clearTimeout(timer);$('toast').textContent=msg;$('toast').style.display='block'
- timer=setTimeout(()=>$('toast').style.display='none',1500)
+ timer=setTimeout(()=>$('toast').style.display='none',duration)
 }
 function removeBill(){
  if($('delete').textContent==='删除'){$('delete').textContent='确认删除';return}
@@ -172,8 +174,9 @@ function save(){
  let val=$('value').value.trim(),t=new Date($('stamp').value)
  if(!/^\d{1,7}(\.\d{1,2})?$/.test(val)||Number(val)<=0){$('err').textContent='请输入大于 0 的金额，最多两位小数';return}
  if(!isFinite(+t)||t.getFullYear()<1970||t.getFullYear()>9999){$('err').textContent='请检查日期和时间';return}
- if(Ledger.save(current?current[0]:0,sign*Math.round(Number(val)*100),category,autoAmount?quickNote().memo:$('note').value.trim(),+t)){
- month=new Date(t.getFullYear(),t.getMonth(),1);done('已保存')
+ const cents=sign*Math.round(Number(val)*100),memo=autoAmount?quickNote().memo:$('note').value.trim()
+ if(Ledger.save(current?current[0]:0,cents,category,memo,+t)){
+ month=new Date(t.getFullYear(),t.getMonth(),1);done(current?'修改成功':'记账成功',cents,memo||category)
  }else $('err').textContent='保存失败，请检查存储空间'
 }
 refresh()

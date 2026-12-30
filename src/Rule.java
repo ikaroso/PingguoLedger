@@ -102,6 +102,8 @@ class Rule {
    return notification(src,channel==0?"微信支付":"支付宝",body,false);
  }
  static String category(String s){
+   String guess=Smart.classify(s,-1,false).split("·")[0];
+   if(!guess.equals("其他"))return guess;
    String[] words={"餐|饭|咖啡|奶茶|面馆|外卖|小吃|烧烤","地铁|公交|滴滴|打车|停车|加油|火车","超市|商城|便利店|淘宝|京东","房租|水费|电费|物业","电影|游戏|娱乐","药房|医院|门诊","书店|课程|学费"};
    String[] names={"餐饮","交通","购物","居家","娱乐","医疗","学习"};
    for(int i=0;i<words.length;i++)if(Pattern.compile(words[i]).matcher(s).find())return names[i];

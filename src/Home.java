@@ -40,11 +40,13 @@ public class Home extends Activity {
  private java.io.File sound(){return new java.io.File(getFilesDir(),"easter.audio");}
  private void stopSound(){if(player!=null){player.release();player=null;}}
  private void playSound(){
-   if(!sound().isFile())return;
    stopSound();
    try{
      player=new android.media.MediaPlayer();
-     player.setDataSource(sound().getPath());
+     if(sound().isFile())player.setDataSource(sound().getPath());
+     else try(android.content.res.AssetFileDescriptor fd=getAssets().openFd("manbo.mp3")){
+       player.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());
+     }
      player.setOnPreparedListener(p->p.start());
      player.setOnCompletionListener(p->stopSound());
      player.setOnErrorListener((p,a,b)->{stopSound();return true;});
@@ -77,6 +79,7 @@ public class Home extends Activity {
  protected void onDestroy(){stopSound();web.destroy();super.onDestroy();}
  public class Bridge {
    @JavascriptInterface public boolean hasSound(){return sound().isFile();}
+   @JavascriptInterface public void restoreSound(){runOnUiThread(()->{stopSound();sound().delete();playSound();});}
    @JavascriptInterface public void play(){runOnUiThread(()->playSound());}
    @JavascriptInterface public void silence(){runOnUiThread(()->stopSound());}
    @JavascriptInterface public void pickSound(){runOnUiThread(()->{

@@ -29,9 +29,9 @@ function applyCap(clear){
 }
 function surprise(){
  if($('sheet').open)return
- $('form').innerHTML='<div class="comic"><img src="surprise.webp" alt="小狗举着米饭，骑在长翅膀的鱼背上飞过小屋"><strong>曼波～</strong><button onclick="back()" aria-label="关闭">×</button></div><button class="link more" onclick="back();Ledger.pickSound()">'+(Ledger.hasSound()?'更换彩蛋声音':'选择本地「曼波～」录音')+'</button>'
+ $('form').innerHTML='<div class="comic"><img src="surprise.webp" alt="小狗举着米饭，骑在长翅膀的鱼背上飞过小屋"><strong>曼波～</strong><button onclick="back()" aria-label="关闭">×</button></div><div class="row"><button class="link more" onclick="Ledger.play()">再听一次</button><button class="link more" onclick="back();Ledger.pickSound()">更换声音</button>'+(Ledger.hasSound()?'<button class="link more" onclick="Ledger.restoreSound();this.remove()">恢复默认</button>':'')+'</div>'
  $('sheet').classList.add('secret')
  $('sheet').addEventListener('close',()=>{$('sheet').classList.remove('secret');Ledger.silence()},{once:true})
  $('sheet').showModal()
- if(Ledger.hasSound())Ledger.play()
+ Ledger.play()
 }

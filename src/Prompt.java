@@ -21,8 +21,8 @@ final class Prompt {
  private static TextView shownInfo;
  private static SharedPreferences options(){return app.getSharedPreferences("options",0);}
  static boolean review(){return options().getBoolean("review",false);}
- static int delay(){return options().getInt("delayMs",4200);}
- static int timeout(){return options().getInt("timeoutMs",60000);}
+ static int delay(){return options().getInt("delayMs",1000);}
+ static int timeout(){return options().getInt("timeoutMs",0);}
  static void configure(boolean review,int wait,int close){
    options().edit().putBoolean("review",review).putInt("delayMs",Math.max(0,Math.min(60000,wait)))
      .putInt("timeoutMs",Math.max(0,Math.min(600000,close))).apply();
@@ -49,7 +49,17 @@ final class Prompt {
    return item.source+" · "+new SimpleDateFormat("MM月dd日 HH:mm",Locale.CHINA).format(new Date(item.stamp))+
      (preview?"\n小窗预览，不会写入账本":item.cents>0?"\n已填入识别结果，请核对后确认。":"\n付款金额未能确认，请核对后填写。");
  }
- static void init(Context context){app=context.getApplicationContext();}
+ static synchronized void init(Context context){
+   app=context.getApplicationContext();
+   SharedPreferences p=options();
+   if(!p.getBoolean("timingV16",false)){
+     SharedPreferences.Editor e=p.edit().putBoolean("timingV16",true);
+     // Older mode switches also persisted the previous default pair.
+     if(p.getInt("delayMs",4200)==4200&&p.getInt("timeoutMs",60000)==60000)
+       e.remove("delayMs").remove("timeoutMs");
+     e.apply();
+   }
+ }
  static boolean enabled(Context c){return review()||c.getSharedPreferences("options",0).getBoolean("prompt",true);}
  static void resume(Home h){
    init(h);foreground=h;
@@ -215,11 +225,19 @@ final class Prompt {
      finish(d,book,item,new BigDecimal(raw).movePointRight(2).longValueExact(),chosen,memo);
    });
  }
+ static void success(String title,long cents,String category,String note){
+   String msg=title+"  −¥"+amount(cents)+"\n"+(note.trim().isEmpty()?category:note.trim());
+   main.post(()->{
+     if(app!=null&&!app.getSystemService(KeyguardManager.class).isDeviceLocked())
+       Toast.makeText(app,msg,Toast.LENGTH_LONG).show();
+   });
+ }
  private static void finish(Dialog d,Book book,Inbox.Item item,long cents,String category,String note){
    try{
      boolean ok=book.resolve(item,cents,category,note);
      d.dismiss();refresh();
-     Toast.makeText(app,!ok?"该记录已处理":cents>0?"已记账":"已忽略",Toast.LENGTH_SHORT).show();
+     if(ok&&cents>0)success("记账成功",cents,category,note);
+     else Toast.makeText(app,!ok?"该记录已处理":"已忽略",Toast.LENGTH_SHORT).show();
 
    }catch(RuntimeException e){Toast.makeText(app,"保存失败，请检查存储空间",Toast.LENGTH_SHORT).show();}
  }

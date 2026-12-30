@@ -74,15 +74,16 @@ function checkPending(){
  const list=JSON.parse(raw)
  panel.innerHTML=list.length?list.map(([stamp,n,c])=>{
    const d=new Date(stamp)
-   return '<div class="row"><div><b>¥ '+money(n)+' · '+escapeText(c)+'</b><br><small>'+day(d)+' '+time(d)+'</small></div><button class="link" onclick="recoverBill('+stamp+','+n+')">补记</button></div>'
+   return '<div class="row"><div><b>¥ '+money(n)+' · <span>'+escapeText(c)+'</span></b><br><small>'+day(d)+' '+time(d)+'</small></div><button class="link" onclick="recoverBill('+stamp+','+n+',this)">补记</button></div>'
  }).join(''):'<p>未找到待补记的交易提醒。已清除的通知请手动补记。</p>'
 }
-function recoverBill(stamp,n){
+function recoverBill(stamp,n,button){
+ const category=button.parentElement.querySelector('span').textContent
  const result=Ledger.pending(stamp,n)
  if(result!=='已补记'){$('pending').textContent=result;return}
  const d=new Date(stamp)
  month=new Date(d.getFullYear(),d.getMonth(),1)
- done(result)
+ done('补记成功',-n,category||'支付宝')
 }
 function pendingList(){
  const items=JSON.parse(Ledger.pendingRows())

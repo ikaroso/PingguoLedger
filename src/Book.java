@@ -71,7 +71,9 @@ class Book extends SQLiteOpenHelper {
      if(Inbox.enqueue(getWritableDatabase(),source,result,stamp,token,review||Prompt.review())){
        Diagnostics.log(source,page,result.cents>0?"待确认或已合并":result.reason+" · 待核对");return;
      }
-     Diagnostics.log(source,page,record(source,result)?"已自动记账":"60 秒内同渠道同金额，已合并");
+     boolean saved=record(source,result);
+     Diagnostics.log(source,page,saved?"已自动记账":"60 秒内同渠道同金额，已合并");
+     if(saved)Prompt.success("自动记账成功",result.cents,result.category,"");
    }catch(SQLiteException e){Diagnostics.log(source,page,"写入失败，请检查存储空间");}
  }
  private boolean record(String source,Rule.Result result){

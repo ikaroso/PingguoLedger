@@ -8,8 +8,8 @@ with sync_playwright() as driver:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""let data=[],seq=0; window.Ledger={
       inbox:()=>0,prompts:()=>true,overlay:()=>false,
-      budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},
-      review:()=>false,delay:()=>4200,timeout:()=>60000,
+      budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
+      review:()=>false,delay:()=>1000,timeout:()=>0,
       configure:(r,d,t)=>{Ledger.review=()=>r;Ledger.delay=()=>d;Ledger.timeout=()=>t},
       suggest:(s,h)=>s.includes('山姆')?'购物':s.includes('KFC')?(h>=17?'餐饮·晚餐':'餐饮·早餐'):'其他',
       simulate:(c,m,v)=>JSON.stringify(m<2?[Math.round(v*100),'识别成功','交通']:[0,'金额隐藏','']),diagnostics:()=>JSON.stringify([true,true,[]]),clearDiagnostics:()=>{},enabled:()=>true,rows:(start,end)=>JSON.stringify(data.filter(x=>x[5]>=start&&x[5]<end)),
@@ -21,6 +21,9 @@ with sync_playwright() as driver:
     page.screenshot(path='out/home.png')
     page.click('#secret')
     page.wait_for_selector('.comic img')
+    assert page.evaluate('window.plays')==1
+    page.get_by_text('再听一次').click()
+    assert page.evaluate('window.plays')==2
     page.wait_for_timeout(380)
     page.screenshot(path='out/comic.png')
     page.click('.comic button')
@@ -33,6 +36,7 @@ with sync_playwright() as driver:
     page.fill('#note','<b>地铁</b>')
     page.click('.primary')
     assert '12.80' in page.inner_text('.total')
+    assert '−¥12.80 · <b>地铁</b>' in page.inner_text('#toast')
     assert '80%' in page.inner_text('.tank')
     page.screenshot(path='out/gauge.png')
     page.click('.gauge')
@@ -65,6 +69,7 @@ with sync_playwright() as driver:
     page.fill('#value','100')
     page.click('.primary')
     assert '100.00' in page.inner_text('.income')
+    assert '+¥100.00 · <b>地铁</b>' in page.inner_text('#toast')
     page.click('.bill')
     page.click('#delete')
     page.click('#delete')
@@ -95,6 +100,7 @@ with sync_playwright() as driver:
     page.click('#auto')
     page.wait_for_selector('.link')
     page.click('#review')
+    assert page.input_value('#waitTime')=='1' and page.input_value('#closeTime')=='0'
     page.fill('#waitTime','0')
     page.fill('#closeTime','0')
     page.get_by_text('保存时间',exact=True).click()
