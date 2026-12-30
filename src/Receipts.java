@@ -20,6 +20,15 @@ public class Receipts extends NotificationListenerService {
  }
  public void onListenerDisconnected(){if(listener==this){listener=null;Diagnostics.notifications=false;}}
  public void onDestroy(){if(registered)unregisterReceiver(unlock);onListenerDisconnected();super.onDestroy();}
+ static boolean rebind(android.content.Context c){
+   try{
+     android.content.ComponentName cn=new android.content.ComponentName(c,Receipts.class);
+     android.app.NotificationManager nm=c.getSystemService(android.app.NotificationManager.class);
+     if(nm==null||!nm.isNotificationListenerAccessGranted(cn))return false;
+     requestRebind(cn);
+     return true;
+   }catch(RuntimeException e){return false;}
+ }
  static String checkWechat(Book book){
    Receipts service=listener;
    if(service==null)return "通知服务未连接";

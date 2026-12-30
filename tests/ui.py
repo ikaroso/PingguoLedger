@@ -8,9 +8,9 @@ with sync_playwright() as driver:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""let data=[],seq=0; window.Ledger={
       inbox:()=>0,prompts:()=>true,overlay:()=>false,
-      appInfo:()=>JSON.stringify(['1.6.8',19,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['1.6.9',20,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
-      review:()=>false,delay:()=>200,timeout:()=>0,
+      review:()=>true,delay:()=>200,timeout:()=>0,
       configure:(r,d,t)=>{Ledger.review=()=>r;Ledger.delay=()=>d;Ledger.timeout=()=>t},
       suggest:(s,h)=>s.includes('山姆')?'购物':s.includes('KFC')?(h>=17?'餐饮·晚餐':'餐饮·早餐'):'其他',
       simulate:(c,m,v)=>JSON.stringify(m<2?[Math.round(v*100),'识别成功','交通']:[0,'金额隐藏','']),diagnostics:()=>JSON.stringify([true,true,[]]),clearDiagnostics:()=>{},enabled:()=>true,rows:(start,end)=>JSON.stringify(data.filter(x=>x[5]>=start&&x[5]<end)),
@@ -104,16 +104,18 @@ with sync_playwright() as driver:
     page.click('#home')
     page.click('#settings')
     assert page.inner_text('main')==settings_page and page.is_visible('#settings.active')
-    titles=['通知识别','付款成功页识别','入账方式','付款弹窗时间','模拟付款测试','识别诊断','识别范围','关于苹果小账本']
+    titles=['通知识别','悬浮窗权限','开机自启动','付款成功页识别','入账方式','付款弹窗时间','模拟付款测试','识别诊断','识别范围','关于苹果小账本']
     offsets=[settings_page.index(t) for t in titles]
     assert offsets==sorted(offsets)
+    page.screenshot(path='out/settings-top.png')
+    assert page.is_visible('#review.active')
     page.locator('#aboutBtn').scroll_into_view_if_needed()
     page.wait_for_timeout(150)
     page.screenshot(path='out/settings-about-btn.png')
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','1.6.8','Build 19','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','1.6.9','Build 20','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -139,7 +141,9 @@ with sync_playwright() as driver:
     assert page.input_value('#waitTime')=='1.5'
     page.screenshot(path='out/settings.png')
     page.click('#automatic')
-    assert page.input_value('#closeTime')=='15'
+    assert page.is_visible('#automatic.active') and page.input_value('#closeTime')=='15'
+    page.click('#review')
+    assert page.is_visible('#review.active') and page.input_value('#closeTime')=='15'
     page.click('.tools button:first-child')
     page.select_option('#channel',label='支付宝')
     page.select_option('#mode',label='付款成功页')

@@ -43,8 +43,14 @@ function refresh(){
  if(tab===3){simulation();return}
  if(tab===4){diagnosis(a,b);return}
  if(tab===2){
+ const cards=[
+   ['通知识别',0,a?'已开启 ›':'去开启 ›','在通知使用权中允许苹果小账本。系统会授予读取全部通知的权限，应用仅处理微信和支付宝的付款提示。请允许这两个应用显示通知详情。'],
+   ['悬浮窗权限',2,Ledger.overlay()?'已开启 ›':'去开启 ›','授权后可在微信、支付宝付款完成时跨应用弹出确认或补记小窗。未授权或被系统拦截时，仍可回到账本首页处理待确认记录。'],
+   ['开机自启动',3,'系统设置 ›','已支持开机及更新后自动恢复通知服务。在小米、华为等机型上，建议同时在系统自启动管理中允许苹果小账本，避免重启或后台清理后断连。'],
+   ['付款成功页识别 · 可选',1,b?'已开启 ›':'去开启 ›','在无障碍的已下载服务中选择苹果小账本。授权后可读取微信和支付宝的界面文字，寻找付款成功页。仅在通知不完整时建议开启。']
+ ]
  $('main').innerHTML='<button class="link" onclick="go(0)">‹ 返回账本</button><h2>自动记账</h2>'+
- ['通知识别','付款成功页识别 · 可选'].map((t,i)=>'<div class="box"><div class="row"><h3>'+t+'</h3><button class="link" onclick="Ledger.settings('+i+')">'+((i?b:a)?'已开启 ›':'去开启 ›')+'</button></div><p>'+(i?'在无障碍的已下载服务中选择苹果小账本。授权后可读取微信和支付宝的界面文字，寻找付款成功页。仅在通知不完整时建议开启。':'在通知使用权中允许苹果小账本。系统会授予读取全部通知的权限，应用仅处理微信和支付宝的付款提示。请允许这两个应用显示通知详情。')+'</p></div>').join('')+
+ cards.map(([t,i,action,desc])=>'<div class="box"><div class="row"><h3>'+t+'</h3><button class="link" onclick="Ledger.settings('+i+')">'+action+'</button></div><p>'+desc+'</p></div>').join('')+
  paymentOptions()+
  '<div class="tools"><button onclick="go(3)">模拟付款测试 ›</button><button onclick="go(4)">识别诊断 ›</button></div>'+
  '<div class="box"><h3>识别范围</h3><p>仅记录能明确识别金额的人民币支出。隐藏金额、红包、转账、退款等请手动记录。相同渠道、金额在 60 秒内会合并，连续付款请核对。</p><h3>完全离线</h3><p>不保存通知和页面原文。账本只存本机，卸载会清空。可随时在系统设置撤销授权。</p></div>'+

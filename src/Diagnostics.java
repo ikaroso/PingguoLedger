@@ -17,6 +17,7 @@ final class Diagnostics {
    add(source,page?"付款页":"通知",reason);
  }
  static synchronized void popup(String source,String reason){add(source,"确认窗",reason);}
+ static synchronized void system(String reason){add("系统","自启动",reason);}
  private static void add(String source,String type,String reason){
    if(history.size()>=20)history.removeLast();
    history.addFirst(new JSONArray().put(System.currentTimeMillis()).put(source).put(type).put(reason));

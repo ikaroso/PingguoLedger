@@ -97,7 +97,7 @@ function pendingList(){
 function setMode(review){
  Ledger.configure(review,Ledger.delay(),Ledger.timeout())
  refresh()
- toast(review?'已开启逐笔确认':'已恢复自动入账')
+ toast(review?'已开启逐笔确认':'已切换为自动入账')
 }
 function saveTimes(){
  const start=$('waitTime').value.trim(),end=$('closeTime').value.trim()
@@ -110,7 +110,7 @@ function saveTimes(){
 }
 function paymentOptions(){
  const review=Ledger.review()
- return '<section class="box"><h3>入账方式</h3><div class="tabs modes"><button id="automatic" class="'+(!review?'active':'')+'" onclick="setMode(false)">自动入账</button><button id="review" class="'+(review?'active':'')+'" onclick="setMode(true)">逐笔确认</button></div>'+
+ return '<section class="box"><h3>入账方式</h3><div class="tabs modes"><button id="review" class="'+(review?'active':'')+'" onclick="setMode(true)">逐笔确认</button><button id="automatic" class="'+(!review?'active':'')+'" onclick="setMode(false)">自动入账</button></div>'+
  (review?'<p>每笔识别到的付款都会弹窗。已知金额和分类会自动填好，确认后才入账。点「稍后」可回首页处理。</p>':
  '<p>识别成功直接入账。已在待确认列表的付款仍需手动确认。</p><div class="row">识别失败时弹窗<button class="link" onclick="Ledger.togglePrompt(!Ledger.prompts());refresh()">'+(Ledger.prompts()?'已开启 · 关闭':'已关闭 · 开启')+'</button></div>')+
  '<div class="row"><button class="link" onclick="Ledger.settings(2)">'+(Ledger.overlay()?'悬浮窗已授权 ›':'授权悬浮窗 ›')+'</button><button class="link" onclick="Ledger.openPrompt(true)">立即预览</button></div></section>'+

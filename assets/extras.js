@@ -35,7 +35,7 @@ function surprise(){
  $('sheet').showModal()
  Ledger.play()
 }
-const APP_FALLBACK=['1.6.8',19,'cn.pingguo.ledger']
+const APP_FALLBACK=['1.6.9',20,'cn.pingguo.ledger']
 const APP_AUTHOR='Yukai Ping',APP_EMAIL='pingyukai@foxmail.com'
 let copyTimer
 function appMeta(){

@@ -33,7 +33,7 @@ public class Home extends Activity {
    setContentView(web);
    web.loadUrl("file:///android_asset/index.html");
  }
- protected void onResume(){super.onResume();web.evaluateJavascript("window.refresh && refresh()",null);Prompt.resume(this);}
+ protected void onResume(){super.onResume();if(!Diagnostics.notifications)Receipts.rebind(this);web.evaluateJavascript("window.refresh && refresh()",null);Prompt.resume(this);}
  protected void onPause(){Prompt.pause(this);super.onPause();}
  public void onBackPressed(){web.evaluateJavascript("window.back && back()",r->{if(!"true".equals(r))moveTaskToBack(true);});}
  private android.media.MediaPlayer player;
@@ -155,10 +155,28 @@ public class Home extends Activity {
        if(Checkout.class.getName().equals(info.getResolveInfo().serviceInfo.name))return true;
      return false;
    }
+   private void openAutoStart(){
+     String[][] targets={
+       {"com.miui.securitycenter","com.miui.permcenter.autostart.AutoStartManagementActivity"},
+       {"com.huawei.systemmanager","com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+       {"com.hihonor.systemmanager","com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+       {"com.coloros.safecenter","com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+       {"com.oplus.safecenter","com.oplus.safecenter.permission.startup.StartupAppListActivity"},
+       {"com.iqoo.secure","com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"},
+       {"com.vivo.permissionmanager","com.vivo.permissionmanager.activity.BgStartUpManagerActivity"}
+     };
+     for(String[] t:targets){
+       try{startActivity(new Intent().setComponent(new ComponentName(t[0],t[1])));return;}
+       catch(Exception ignored){}
+     }
+     try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}
+     catch(Exception e){Toast.makeText(Home.this,"请在系统应用设置中开启自启动并取消省电限制",Toast.LENGTH_LONG).show();}
+   }
    @JavascriptInterface public void settings(int type){
      runOnUiThread(()->{
        try{
-         if(type==2)startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));
+         if(type==3)openAutoStart();
+         else if(type==2)startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));
          else startActivity(new Intent(type==0?Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS:Settings.ACTION_ACCESSIBILITY_SETTINGS));
        }
        catch(Exception e){Toast.makeText(Home.this,"请在系统设置中搜索通知使用权或无障碍",Toast.LENGTH_LONG).show();}

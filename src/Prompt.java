@@ -20,7 +20,7 @@ final class Prompt {
  private static Spinner shownCategory;
  private static TextView shownInfo;
  private static SharedPreferences options(){return app.getSharedPreferences("options",0);}
- static boolean review(){return options().getBoolean("review",false);}
+ static boolean review(){return options().getBoolean("review",true);}
  static int delay(){return options().getInt("delayMs",200);}
  static int timeout(){return options().getInt("timeoutMs",0);}
  static void configure(boolean review,int wait,int close){
@@ -68,6 +68,9 @@ final class Prompt {
      SharedPreferences.Editor e=p.edit().putBoolean("timingV162",true);
      if(p.getInt("delayMs",-1)==250)e.remove("delayMs");
      e.apply();
+   }
+   if(!p.getBoolean("reviewV169",false)){
+     p.edit().putBoolean("reviewV169",true).remove("review").apply();
    }
  }
  static boolean enabled(Context c){return review()||c.getSharedPreferences("options",0).getBoolean("prompt",true);}
