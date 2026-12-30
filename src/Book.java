@@ -105,6 +105,28 @@ class Book extends SQLiteOpenHelper {
    v.put("source",source);v.put("created",System.currentTimeMillis());
    return getWritableDatabase().insertOrThrow("bills",null,v)>0;
  }
+ int countBills(){
+   return (int)DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT count(*) FROM bills",null);
+ }
+ int exportCsv(java.io.OutputStream raw) throws java.io.IOException {
+   java.text.SimpleDateFormat dateFmt=Csv.format("yyyy-MM-dd");
+   java.text.SimpleDateFormat timeFmt=Csv.format("HH:mm:ss");
+   java.text.SimpleDateFormat fullFmt=Csv.format("yyyy-MM-dd HH:mm:ss");
+   java.io.Writer out=Csv.utf8(raw);
+   Csv.writeHeader(out);
+   int count=0;
+   try(Cursor c=getReadableDatabase().rawQuery(
+       "SELECT id,cents,category,note,source,stamp,created FROM bills ORDER BY stamp DESC,id DESC",null)){
+     while(c.moveToNext()){
+       out.write(Csv.row(c.getLong(0),c.getLong(1),c.getString(2),c.getString(3),
+         c.getString(4),c.getLong(5),c.getLong(6),dateFmt,timeFmt,fullFmt));
+       out.write("\r\n");
+       count++;
+     }
+   }
+   out.flush();
+   return count;
+ }
  String list(long start,long end){
    JSONArray rows=new JSONArray();
    try(Cursor c=getReadableDatabase().rawQuery("SELECT id,cents,category,note,source,stamp FROM bills WHERE stamp>=? AND stamp<? ORDER BY stamp DESC,id DESC",new String[]{""+start,""+end})){

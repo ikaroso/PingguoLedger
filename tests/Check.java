@@ -156,6 +156,29 @@ public class Check {
    check("有人说支付成功\n¥12",true,0);
    check("支付成功 订单号12345678",false,0);
    if(Rule.channel("other")!=null||!"餐饮".equals(Rule.category("咖啡店")))throw new AssertionError();
+   if(!"".equals(Csv.cell(null))||!"普通".equals(Csv.cell("普通")))throw new AssertionError();
+   if(!"\"a,b\"".equals(Csv.cell("a,b"))||!"\"say \"\"hi\"\"\"".equals(Csv.cell("say \"hi\"")))throw new AssertionError();
+   if(!"\"line1\nline2\"".equals(Csv.cell("line1\nline2")))throw new AssertionError();
+   try{
+     java.io.ByteArrayOutputStream buf=new java.io.ByteArrayOutputStream();
+     java.io.Writer out=Csv.utf8(buf);
+     Csv.writeHeader(out);
+     java.text.SimpleDateFormat df=Csv.format("yyyy-MM-dd"),tf=Csv.format("HH:mm:ss"),ff=Csv.format("yyyy-MM-dd HH:mm:ss");
+     df.setTimeZone(java.util.TimeZone.getTimeZone("GMT+8"));
+     tf.setTimeZone(java.util.TimeZone.getTimeZone("GMT+8"));
+     ff.setTimeZone(java.util.TimeZone.getTimeZone("GMT+8"));
+     long ts=1798620000000L;
+     out.write(Csv.row(1,-1280,"餐饮·晚餐","KFC, \"炸鸡\"","微信",ts,ts+1000,df,tf,ff));
+     out.write("\r\n");
+     out.write(Csv.row(2,100000,"工资","","手动",ts,0,df,tf,ff));
+     out.write("\r\n");
+     out.flush();
+     String csv=new String(buf.toByteArray(),java.nio.charset.StandardCharsets.UTF_8);
+     if(!csv.startsWith("\uFEFF"+Csv.HEADER+"\r\n"))throw new AssertionError("missing BOM/header");
+     if(!csv.contains("1,2026-12-30,16:40:00,支出,12.80,-12.80,餐饮,餐饮·晚餐,微信,\"KFC, \"\"炸鸡\"\"\",2026-12-30 16:40:01\r\n"))throw new AssertionError(csv);
+     if(!csv.contains("2,2026-12-30,16:40:00,收入,1000.00,1000.00,工资,工资,手动,,\r\n"))throw new AssertionError(csv);
+     n+=4;
+   }catch(java.io.IOException e){throw new AssertionError(e);}
    System.out.println(n+" cases passed");
  }
 }

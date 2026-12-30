@@ -1,4 +1,4 @@
-# 苹果小账本 1.6.9
+# 苹果小账本 1.6.10
 
 ![漫画大手和金币](assets/coin.webp)
 
@@ -74,6 +74,8 @@ Android 8.0 及以上的离线人民币账本。首页按月显示支出、收�
 
 没有 INTERNET 权限，无远程脚本或分析服务。Android 通知使用权可读取全部通知，应用先检查包名，只处理微信和支付宝。无障碍服务不模拟点击。原文仅在内存中用于匹配，SQLite 保存收支与本地去重信息。系统备份已关闭，卸载或清除数据会丢失账本。
 
+设置页提供「导出账本（CSV）」功能，通过系统文件保存选择器将全部已入账收支导出为带 UTF-8 BOM 的完整 CSV 文件（含编号、日期、时间、收支类型、金额、净变动、一级分类、完整分类、支付渠道、备注与记录时间），无需额外存储权限，兼容 Excel 与 WPS 直接打开备份。
+
 设置页底部提供「关于苹果小账本」入口，点击可弹窗查看当前版本号、应用包名、系统要求、离线说明、开发者信息及联系邮箱（支持一键复制）。
 
 ## 待办
@@ -90,7 +92,7 @@ Android 8.0 及以上的离线人民币账本。首页按月显示支出、收�
 ```powershell
 ./build.ps1
 adb install -r Pingguo.apk
-javac -encoding UTF-8 -d tests src/Rule.java src/Smart.java tests/Check.java
+javac -encoding UTF-8 -d tests src/Rule.java src/Smart.java src/Csv.java tests/Check.java
 java -cp tests cn.pingguo.ledger.Check
 python tests/inbox.py
 python tests/ui.py

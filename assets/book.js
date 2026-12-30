@@ -54,6 +54,7 @@ function refresh(){
  paymentOptions()+
  '<div class="tools"><button onclick="go(3)">模拟付款测试 ›</button><button onclick="go(4)">识别诊断 ›</button></div>'+
  '<div class="box"><h3>识别范围</h3><p>仅记录能明确识别金额的人民币支出。隐藏金额、红包、转账、退款等请手动记录。相同渠道、金额在 60 秒内会合并，连续付款请核对。</p><h3>完全离线</h3><p>不保存通知和页面原文。账本只存本机，卸载会清空。可随时在系统设置撤销授权。</p></div>'+
+ exportCard()+
  aboutCard();return}
  rows=JSON.parse(Ledger.rows(+month,+shift(1)))
  let out=0,inc=0,cats={}

@@ -35,7 +35,7 @@ function surprise(){
  $('sheet').showModal()
  Ledger.play()
 }
-const APP_FALLBACK=['1.6.9',20,'cn.pingguo.ledger']
+const APP_FALLBACK=['1.6.10',21,'cn.pingguo.ledger']
 const APP_AUTHOR='Yukai Ping',APP_EMAIL='pingyukai@foxmail.com'
 let copyTimer
 function appMeta(){
@@ -44,6 +44,16 @@ function appMeta(){
    if(Array.isArray(info)&&info[0])return info
  }catch(e){}
  return APP_FALLBACK
+}
+function exportCard(){
+ const total=Ledger.totalBills?Ledger.totalBills():0
+ return '<section class="box" id="exportBox"><div class="row"><h3>导出账本（CSV）</h3><small>'+(total?'共 '+total+' 笔记录':'暂无记录')+'</small></div>'+
+   '<p>将全部已入账收支记录导出为完整 CSV 文件（含日期、时间、收支类型、金额、分类、渠道、备注与记录时间），兼容 Excel / WPS 打开与备份。</p>'+
+   '<button class="primary wide" id="exportCsv" onclick="exportLedger()">导出完整 CSV</button></section>'
+}
+function exportLedger(){
+ if(Ledger.exportCsv)Ledger.exportCsv()
+ else toast('当前环境不支持文件导出')
 }
 function aboutCard(){
  const [ver]=appMeta()

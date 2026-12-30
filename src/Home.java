@@ -55,7 +55,34 @@ public class Home extends Activity {
  }
  protected void onActivityResult(int code,int result,Intent data){
    super.onActivityResult(code,result,data);
-   if(code!=123||result!=RESULT_OK||data==null||data.getData()==null)return;
+   if(result!=RESULT_OK||data==null||data.getData()==null)return;
+   if(code==124){
+     android.net.Uri uri=data.getData();
+     new Thread(()->{
+       java.io.OutputStream out=null;
+       try{
+         try{out=getContentResolver().openOutputStream(uri,"wt");}
+         catch(Exception ex){out=getContentResolver().openOutputStream(uri);}
+         if(out==null)throw new java.io.IOException();
+         int count=book.exportCsv(out);
+         String msg=count>0?"已导出 "+count+" 笔记录到 CSV":"已导出空白 CSV（共 0 笔记录）";
+         runOnUiThread(()->{
+           if(!isDestroyed())web.evaluateJavascript("window.toast && toast("+org.json.JSONObject.quote(msg)+",3200)",null);
+           else Toast.makeText(this,msg,Toast.LENGTH_LONG).show();
+         });
+       }catch(Exception e){
+         runOnUiThread(()->{
+           String err="导出失败，请检查存储空间或更换保存位置";
+           if(!isDestroyed())web.evaluateJavascript("window.toast && toast("+org.json.JSONObject.quote(err)+",3200)",null);
+           else Toast.makeText(this,err,Toast.LENGTH_LONG).show();
+         });
+       }finally{
+         if(out!=null)try{out.close();}catch(java.io.IOException ignored){}
+       }
+     }).start();
+     return;
+   }
+   if(code!=123)return;
    new Thread(()->{
      java.io.File tmp=new java.io.File(getFilesDir(),"easter.tmp");
      android.media.MediaPlayer check=new android.media.MediaPlayer();
@@ -106,6 +133,17 @@ public class Home extends Activity {
        .putExtra(Intent.EXTRA_LOCAL_ONLY,true);
      try{startActivityForResult(i,123);}catch(ActivityNotFoundException ex){
        Toast.makeText(Home.this,"未找到本地文件选择器",Toast.LENGTH_SHORT).show();
+     }
+   });}
+   @JavascriptInterface public int totalBills(){return book.countBills();}
+   @JavascriptInterface public void exportCsv(){runOnUiThread(()->{
+     String stamp=Csv.format("yyyyMMdd_HHmmss").format(new java.util.Date());
+     Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT)
+       .addCategory(Intent.CATEGORY_OPENABLE)
+       .setType("text/csv")
+       .putExtra(Intent.EXTRA_TITLE,"苹果小账本_"+stamp+".csv");
+     try{startActivityForResult(i,124);}catch(ActivityNotFoundException ex){
+       Toast.makeText(Home.this,"未找到系统文件保存工具",Toast.LENGTH_SHORT).show();
      }
    });}
    @JavascriptInterface public String checkWechat(){return Receipts.checkWechat(book);}
