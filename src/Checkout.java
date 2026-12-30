@@ -45,9 +45,13 @@ public class Checkout extends AccessibilityService {
    if(!s.contains("成功")){last="";return;}
    if(!Rule.paid.matcher(s).find())return;
    Rule.Result result=Rule.inspect(s,true);
+   if(result.cents==0&&("未找到有效人民币金额".equals(result.reason)||"存在多个金额，请手动核对".equals(result.reason))
+       &&!Rule.invalid.matcher(s).find()&&!Rule.promotion.matcher(s).find()){
+     result=Rule.uncertain(result.reason);
+   }
    long now=android.os.SystemClock.elapsedRealtime();
-   if(result.cents>0 && last.equals(src+result.cents) && now-seen<60000){seen=now;return;}
+   if((result.prompt||result.cents>0) && last.equals(src+result.cents) && now-seen<60000){seen=now;return;}
    Book.of(this).capture(src,result,true);
-   if(result.cents>0){last=src+result.cents;seen=now;}
+   if(result.prompt||result.cents>0){last=src+result.cents;seen=now;}
  }
 }

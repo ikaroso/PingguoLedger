@@ -8,6 +8,8 @@ with sync_playwright() as driver:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""let data=[],seq=0; window.Ledger={
       inbox:()=>0,prompts:()=>true,overlay:()=>false,
+      review:()=>false,delay:()=>4200,timeout:()=>60000,
+      configure:(r,d,t)=>{Ledger.review=()=>r;Ledger.delay=()=>d;Ledger.timeout=()=>t},
       suggest:(s,h)=>s.includes('山姆')?'购物':s.includes('KFC')?(h>=17?'餐饮·晚餐':'餐饮·早餐'):'其他',
       simulate:(c,m,v)=>JSON.stringify(m<2?[Math.round(v*100),'识别成功','交通']:[0,'金额隐藏','']),diagnostics:()=>JSON.stringify([true,true,[]]),clearDiagnostics:()=>{},enabled:()=>true,rows:(start,end)=>JSON.stringify(data.filter(x=>x[5]>=start&&x[5]<end)),
       save:(id,n,c,s,t)=>{data=data.filter(x=>x[0]!=id);data.push([id||++seq,n,c,s,'手动',t]);return true},
@@ -77,6 +79,21 @@ with sync_playwright() as driver:
     assert '0.00' in page.inner_text('.total')
     page.click('#auto')
     page.wait_for_selector('.link')
+    page.click('#review')
+    page.fill('#waitTime','0')
+    page.fill('#closeTime','0')
+    page.get_by_text('保存时间',exact=True).click()
+    assert page.input_value('#waitTime')=='0' and page.input_value('#closeTime')=='0'
+    page.fill('#waitTime','61')
+    page.get_by_text('保存时间',exact=True).click()
+    assert '60' in page.inner_text('#timingError')
+    page.fill('#waitTime','1.5')
+    page.fill('#closeTime','15')
+    page.get_by_text('保存时间',exact=True).click()
+    assert page.input_value('#waitTime')=='1.5'
+    page.screenshot(path='out/settings.png')
+    page.click('#automatic')
+    assert page.input_value('#closeTime')=='15'
     page.click('.tools button:first-child')
     page.select_option('#channel',label='支付宝')
     page.select_option('#mode',label='付款成功页')
@@ -90,6 +107,11 @@ with sync_playwright() as driver:
     assert '已连接' in page.inner_text('main')
     page.click('#home')
     page.wait_for_selector('.empty')
+    page.evaluate("""()=>{Ledger.inbox=()=>2;Ledger.pendingRows=()=>JSON.stringify([[1,'微信',Date.now(),0,''],[2,'支付宝',Date.now(),1234,'购物']]);refresh()}""")
+    page.get_by_text('笔付款待确认',exact=False).click()
+    assert page.locator('.pending').count()==2
+    assert '12.34' in page.inner_text('main') and '填写金额' in page.inner_text('main')
+    page.evaluate('()=>{Ledger.inbox=()=>0;go(0)}')
     page.evaluate("""()=>{Ledger.rows=()=>JSON.stringify(Array.from({length:120},(_,i)=>[i+1,-100,'餐饮',i===110?'地铁':'咖啡','微信',Date.now()]));refresh()}""")
     assert page.locator('.bill').count()==50
     page.click('.more')

@@ -41,9 +41,7 @@ public class Receipts extends NotificationListenerService {
    if(b==null){Diagnostics.log(src,false,"无通知内容");return;}
    Rule.Result result=parse(a,src);
    Book book=Book.of(this);
-   book.capture(src,result,false);
-   if(result.prompt)
-     book.offer(src,n.getPostTime(),n.getKey().hashCode());
+   book.capture(src,result,false,n.getPostTime(),n.getKey().hashCode());
  }
  private static Rule.Result parse(Notification a,String src){
    Bundle b=a.extras;

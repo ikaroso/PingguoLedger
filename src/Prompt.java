@@ -15,24 +15,61 @@ final class Prompt {
  private static Home foreground;
  private static AlertDialog dialog;
  private static long showing;
- private static Context app;
+ private static volatile Context app;
+ private static EditText shownValue;
+ private static Spinner shownCategory;
+ private static TextView shownInfo;
+ private static SharedPreferences options(){return app.getSharedPreferences("options",0);}
+ static boolean review(){return options().getBoolean("review",false);}
+ static int delay(){return options().getInt("delayMs",4200);}
+ static int timeout(){return options().getInt("timeoutMs",60000);}
+ static void configure(boolean review,int wait,int close){
+   options().edit().putBoolean("review",review).putInt("delayMs",Math.max(0,Math.min(60000,wait)))
+     .putInt("timeoutMs",Math.max(0,Math.min(600000,close))).apply();
+   main.post(()->show(false,false));
+ }
+ static String amount(long cents){return BigDecimal.valueOf(cents,2).toPlainString();}
+ private static void select(Spinner spinner,String category){
+   for(int i=0;i<spinner.getCount();i++)if(category.equals(spinner.getItemAtPosition(i)))spinner.setSelection(i);
+ }
+ static void updated(long id){
+   main.post(()->{
+     if(dialog!=null&&showing==id){
+       Inbox.Item item=Book.of(app).item(id);
+       if(item!=null&&shownValue.length()==0){
+         shownValue.setText(amount(item.cents));
+         if(shownCategory.getSelectedItemPosition()==0)select(shownCategory,item.category);
+         shownInfo.setText(info(item,false));
+       }
+     }
+     refresh();
+   });
+ }
+ static String info(Inbox.Item item,boolean preview){
+   return item.source+" · "+new SimpleDateFormat("MM月dd日 HH:mm",Locale.CHINA).format(new Date(item.stamp))+
+     (preview?"\n小窗预览，不会写入账本":item.cents>0?"\n已填入识别结果，请核对后确认。":"\n付款金额未能确认，请核对后填写。");
+ }
  static void init(Context context){app=context.getApplicationContext();}
- static boolean enabled(Context c){return c.getSharedPreferences("options",0).getBoolean("prompt",true);}
+ static boolean enabled(Context c){return review()||c.getSharedPreferences("options",0).getBoolean("prompt",true);}
  static void resume(Home h){
    init(h);foreground=h;
-   main.postDelayed(()->{if(foreground==h)show(false,false);},400);
+   main.post(()->{if(foreground==h)show(false,false);});
  }
  static void pause(Home h){
    if(foreground==h)foreground=null;
    if(dialog!=null&&dialog.getOwnerActivity()==h)dialog.dismiss();
  }
- static void later(){main.postDelayed(()->{refresh();show(false,false);},4200);}
- private static String previewSource="微信";
+ static void later(){main.postDelayed(()->{refresh();show(false,false);},delay());}
+ private static Inbox.Item sample;
+ static void preview(){
+   sample=new Inbox.Item(-1,"支付宝",System.currentTimeMillis(),review()?1280:0,"购物",review());
+   show(true,true);
+ }
  private static final Runnable previewTask=()->show(true,true);
- static void previewLater(Context c,int channel){
-   previewSource=channel==0?"微信":"支付宝";
+ static void previewLater(Context c,int channel,Rule.Result result){
+   sample=new Inbox.Item(-1,channel==0?"微信":"支付宝",System.currentTimeMillis(),result.cents,result.category,review());
    init(c);main.removeCallbacks(previewTask);
-   if(enabled(app))main.postDelayed(previewTask,4200);
+   if(enabled(app))main.postDelayed(previewTask,delay());
  }
  static void refresh(){
    if(foreground!=null)foreground.web.evaluateJavascript("window.refresh && refresh()",null);
@@ -41,19 +78,20 @@ final class Prompt {
    main.post(()->{
      if(app==null)return;
      if(dialog!=null&&showing>0){
-       Book.Item item=Book.of(app).next();
+       Inbox.Item item=Book.of(app).item(showing);
        if(item==null||item.id!=showing)dialog.dismiss();
      }
      refresh();
    });
  }
- static void show(boolean manual,boolean preview){
+ static void show(boolean manual,boolean preview){show(manual,preview,0);}
+ static void show(boolean manual,boolean preview,long id){
    if(app==null||dialog!=null||(!manual&&!enabled(app)))return;
    Home home=preview&&Settings.canDrawOverlays(app)?null:foreground;
    if(home==null&&(!Settings.canDrawOverlays(app)||app.getSystemService(KeyguardManager.class).isDeviceLocked()
        ||!app.getSystemService(PowerManager.class).isInteractive()))return;
    Book book=Book.of(app);
-   Book.Item item=preview?new Book.Item(-1,previewSource,System.currentTimeMillis()):book.next();
+   Inbox.Item item=preview?sample:book.item(id);
    if(item==null){
      if(manual)Toast.makeText(app,"暂无可处理的记录，请稍后再试",Toast.LENGTH_SHORT).show();
      return;
@@ -70,18 +108,18 @@ final class Prompt {
    LinearLayout form=new LinearLayout(themed);
    form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp,dp/2,dp,0);
    TextView info=new TextView(themed);
-   info.setText(item.source+" · "+new SimpleDateFormat("MM月dd日 HH:mm",Locale.CHINA).format(new Date(item.stamp))+
-     (preview?"\n小窗预览，不会写入账本":"\n付款金额未能确认，请核对后填写。"));
+   info.setText(info(item,preview));
    info.setTextColor(0xff47675e);info.setTextSize(15);form.addView(info);
    EditText value=new EditText(themed);
    value.setHint("¥  0.00");value.setTextSize(28);value.setTextColor(0xff135e4d);
    value.setSingleLine();value.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+   if(item.cents>0)value.setText(amount(item.cents));
    form.addView(value);
    Spinner category=new Spinner(themed);
    ArrayAdapter<String> adapter=new ArrayAdapter<>(themed,android.R.layout.simple_spinner_item,
      new String[]{"自动分类","餐饮","交通","购物","居家","娱乐","医疗","学习","其他"});
    adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-   category.setAdapter(adapter);form.addView(category,-1,dp*2);
+   category.setAdapter(adapter);if(item.cents>0)select(category,item.category);form.addView(category,-1,dp*2);
    EditText note=new EditText(themed);
    note.setHint("备注（选填）");note.setSingleLine();note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
    form.addView(note);
@@ -97,15 +135,30 @@ final class Prompt {
      }
    });
    ScrollView scroll=new ScrollView(themed);scroll.addView(form);
-   AlertDialog d=builder.setTitle("曼波记账 · "+(preview?"模拟补记":"补记支出")).setView(scroll)
-     .setNegativeButton("稍后",null).setNeutralButton("忽略",null).setPositiveButton(preview?"关闭预览":"保存",null).create();
+   AlertDialog d=builder.setTitle("曼波记账 · "+(preview?"模拟确认":item.review?"确认支出":"补记支出")).setView(scroll)
+     .setNegativeButton("稍后",null).setNeutralButton("忽略",null).setPositiveButton(preview?"关闭预览":"确认记账",null).create();
    if(home!=null)d.setOwnerActivity(home);
    else d.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
    d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-   d.setOnDismissListener(x->{if(dialog==d){dialog=null;showing=0;}});
+   d.setOnDismissListener(x->{
+     if(dialog==d){
+       dialog=null;showing=0;shownValue=null;shownCategory=null;shownInfo=null;
+       if(!preview){
+         book.defer(item.id);
+         main.post(()->show(false,false));
+       }
+     }
+   });
    try{d.show();}catch(RuntimeException e){Diagnostics.log(item.source,false,"小窗不可用，请打开账本补记");return;}
    dialog=d;showing=item.id;
-   if(home==null)main.postDelayed(()->{if(dialog==d)d.dismiss();},preview?20000:60000);
+   shownValue=value;shownCategory=category;shownInfo=info;
+   int close=timeout();
+   boolean[] interacting={false};
+   form.setOnTouchListener((view,event)->{interacting[0]=true;return false;});
+   for(View field:new View[]{value,note,category})field.setOnTouchListener((view,event)->{interacting[0]=true;return false;});
+   if(close>0&&(!manual||preview))main.postDelayed(()->{
+     if(dialog==d&&!interacting[0])d.dismiss();
+   },close);
    for(int which:new int[]{-1,-2,-3})d.getButton(which).setTextColor(0xff135e4d);
    if(preview)return;
    d.getButton(-3).setOnClickListener(v->finish(d,book,item,0,"",""));
@@ -119,12 +172,12 @@ final class Prompt {
      finish(d,book,item,new BigDecimal(raw).movePointRight(2).longValueExact(),chosen,memo);
    });
  }
- private static void finish(AlertDialog d,Book book,Book.Item item,long cents,String category,String note){
+ private static void finish(AlertDialog d,Book book,Inbox.Item item,long cents,String category,String note){
    try{
      boolean ok=book.resolve(item,cents,category,note);
      d.dismiss();refresh();
-     Toast.makeText(app,!ok?"该记录已处理":cents>0?"已补记":"已忽略",Toast.LENGTH_SHORT).show();
-     if(foreground!=null)main.postDelayed(()->show(false,false),350);
+     Toast.makeText(app,!ok?"该记录已处理":cents>0?"已记账":"已忽略",Toast.LENGTH_SHORT).show();
+
    }catch(RuntimeException e){Toast.makeText(app,"保存失败，请检查存储空间",Toast.LENGTH_SHORT).show();}
  }
 }

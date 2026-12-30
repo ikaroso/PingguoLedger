@@ -24,19 +24,20 @@ month.setDate(1);month.setHours(0,0,0,0)
 const shift=n=>new Date(month.getFullYear(),month.getMonth()+n,1)
 function move(n){limit=50;month=shift(n);refresh()}
 function go(n){limit=50;query='';tab=n;refresh();window.scrollTo(0,0)}
-function back(){if($('sheet').open){$('sheet').close();return true}if(tab){go(tab>=3?2:0);return true}return false}
+function back(){if($('sheet').open){$('sheet').close();return true}if(tab){go(tab>=3&&tab!==5?2:0);return true}return false}
 function refresh(){
  let a=Ledger.enabled(0),b=Ledger.enabled(1)
  $('logo').innerHTML='<img width="36" height="36" style="border-radius:12px" src="coin.webp">曼波记账'
- $('auto').innerHTML='<i class="dot" style="background:'+(a||b?'#49ad77':'#ecaa5b')+'"></i>'+(a||b?'自动记账已开':'开启自动记账')+icon('设置')
+ $('auto').innerHTML='<i class="dot" style="background:'+(a||b?'#49ad77':'#ecaa5b')+'"></i>'+(a||b?(Ledger.review()?'逐笔确认':'自动记账已开'):'开启自动记账')+icon('设置')
  $('home').innerHTML=icon('曼波记账')+'账本';$('stats').innerHTML=icon('统计')+'统计'
  $('home').className=tab===0?'active':'';$('stats').className=tab===1?'active':''
  const waiting=Ledger.inbox()
+ if(tab===5){pendingList();return}
  if(tab===3){simulation();return}
  if(tab===4){diagnosis(a,b);return}
  if(tab===2){
  $('main').innerHTML='<button class="link" onclick="go(0)">‹ 返回账本</button><h2>自动记账</h2><div class="tools"><button onclick="go(3)">模拟付款测试 ›</button><button onclick="go(4)">识别诊断 ›</button></div>'+
- '<div class="box"><div class="row"><h3>识别失败时弹窗</h3><button class="link" onclick="Ledger.togglePrompt(!Ledger.prompts());refresh()">'+(Ledger.prompts()?'已开启 · 关闭':'已关闭 · 开启')+'</button></div><p>检测到付款但无法确认金额时，等待约 4 秒再提醒。跨应用显示需要悬浮窗权限。未弹出的记录可在账本首页处理。</p><div class="row"><button class="link" onclick="Ledger.settings(2)">'+(Ledger.overlay()?'悬浮窗已授权 ›':'授权悬浮窗 ›')+'</button><button class="link" onclick="Ledger.openPrompt(true)">预览小窗</button></div></div>'+
+ paymentOptions()+
  ['通知识别','付款成功页识别 · 可选'].map((t,i)=>'<div class="box"><div class="row"><h3>'+t+'</h3><button class="link" onclick="Ledger.settings('+i+')">'+((i?b:a)?'已开启 ›':'去开启 ›')+'</button></div><p>'+(i?'在无障碍的已下载服务中选择曼波记账。授权后可读取微信和支付宝的界面文字，寻找付款成功页。仅在通知不完整时建议开启。':'在通知使用权中允许曼波记账。系统会授予读取全部通知的权限，应用仅处理微信和支付宝的付款提示。请允许这两个应用显示通知详情。')+'</p></div>').join('')+
  '<div class="box"><h3>识别范围</h3><p>仅记录能明确识别金额的人民币支出。隐藏金额、红包、转账、退款等请手动记录。相同渠道、金额在 60 秒内会合并，连续付款请核对。</p><h3>完全离线</h3><p>不保存通知和页面原文。账本只存本机，卸载会清空。可随时在系统设置撤销授权。</p></div>';return}
  rows=JSON.parse(Ledger.rows(+month,+shift(1)))
@@ -54,7 +55,7 @@ function refresh(){
  if(!out)html+='<div class="box">本月暂无支出</div>'
  else html+='<div class="box">'+Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([c,n])=>'<div class="row"><h3>'+escapeText(c)+'　<small>'+(100*n/out).toFixed(1)+'%</small></h3><b>¥ '+money(n)+'</b></div><div class="bar"><div style="width:'+100*n/out+'%"></div></div>').join('')+'</div>'
  }else{
- if(waiting)html+='<button class="box wide link" onclick="Ledger.openPrompt(false)">有 '+waiting+' 笔付款待补记　›</button>'
+ if(waiting)html+='<button class="box wide link" onclick="go(5)">有 '+waiting+' 笔付款待确认　›</button>'
  html+='<div class="row"><h2>收支明细</h2><small id="count"></small></div>'
  if(rows.length)html+='<input type="search" id="search" placeholder="搜索备注、分类、渠道或金额" maxlength="80" oninput="filterRows(this.value)">'
  html+='<div id="results"></div>'
@@ -143,7 +144,7 @@ function cancelPress(){
 document.addEventListener('pointerdown',e=>{
  cancelPress()
  blockClick=false
- const bill=e.target.closest('.bill')
+ const bill=e.target.closest('.bill[data-id]')
  if(!bill||!e.isPrimary||e.button!==0)return
  bill.setPointerCapture(e.pointerId)
  press={id:e.pointerId,x:e.clientX,y:e.clientY,timer:setTimeout(()=>{

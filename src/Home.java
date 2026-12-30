@@ -45,11 +45,17 @@ public class Home extends Activity {
    @JavascriptInterface public boolean prompts(){return Prompt.enabled(Home.this);}
    @JavascriptInterface public boolean overlay(){return Settings.canDrawOverlays(Home.this);}
    @JavascriptInterface public void togglePrompt(boolean on){getSharedPreferences("options",0).edit().putBoolean("prompt",on).apply();}
-   @JavascriptInterface public void openPrompt(boolean preview){runOnUiThread(()->Prompt.show(true,preview));}
+   @JavascriptInterface public void openPrompt(boolean preview){runOnUiThread(()->{if(preview)Prompt.preview();else Prompt.show(true,false);});}
+   @JavascriptInterface public String pendingRows(){return book.pendingRows();}
+   @JavascriptInterface public void reviewItem(long id){runOnUiThread(()->Prompt.show(true,false,id));}
+   @JavascriptInterface public boolean review(){return Prompt.review();}
+   @JavascriptInterface public int delay(){return Prompt.delay();}
+   @JavascriptInterface public int timeout(){return Prompt.timeout();}
+   @JavascriptInterface public void configure(boolean review,int wait,int close){Prompt.configure(review,wait,close);}
    @JavascriptInterface public String pending(long time,long amount){return Receipts.pending(book,time,amount);}
    @JavascriptInterface public String simulate(int channel,int mode,String amount){
      Rule.Result r=Rule.simulate(channel,mode,amount);
-     if(r.prompt)runOnUiThread(()->Prompt.previewLater(Home.this,channel));
+     if(r.prompt||r.cents>0&&Prompt.review())runOnUiThread(()->Prompt.previewLater(Home.this,channel,r));
      return new org.json.JSONArray().put(r.cents).put(r.reason).put(r.category).put(r.prompt).toString();
    }
    @JavascriptInterface public String diagnostics(){return Diagnostics.read();}

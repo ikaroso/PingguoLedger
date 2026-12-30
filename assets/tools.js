@@ -51,7 +51,8 @@ function runSample(){
  report.hidden=false
  if(!/^\d{1,7}(\.\d{1,2})?$/.test(val)||Number(val)<=0){report.textContent='请输入大于 0 的金额，最多两位小数';return}
  const [n,reason,cat,prompt]=JSON.parse(Ledger.simulate(c,m,val))
- report.innerHTML='<small>模拟结果 · '+(c?'支付宝':'微信')+' · '+$('mode').value+'</small><h2>'+(n?'识别成功 · ¥ '+money(n):prompt?'需要补记':'已跳过')+'</h2><p>'+(n?'预计分类为「'+cat+'」，未写入账本。':reason+(prompt&&Ledger.prompts()?'。约 4 秒后预览补记小窗，不写入账本。':''))+'</p>'
+ const popup=Ledger.prompts()&&(prompt||n&&Ledger.review())
+ report.innerHTML='<small>模拟结果 · '+(c?'支付宝':'微信')+' · '+$('mode').value+'</small><h2>'+(n?'识别成功 · ¥ '+money(n):prompt?'需要补记':'已跳过')+'</h2><p>'+(n?'预计分类为「'+cat+'」，未写入账本。':reason)+(popup?' 将按设置'+(Ledger.delay()?Ledger.delay()/1000+' 秒后':'立即')+'预览确认小窗。':'')+'</p>'
 }
 function diagnosis(a,b){
  const [notify,access,events]=JSON.parse(Ledger.diagnostics())
@@ -82,4 +83,36 @@ function recoverBill(stamp,n){
  const d=new Date(stamp)
  month=new Date(d.getFullYear(),d.getMonth(),1)
  done(result)
+}
+function pendingList(){
+ const items=JSON.parse(Ledger.pendingRows())
+ $('main').innerHTML='<button class="link" onclick="go(0)">‹ 返回账本</button><h2>待确认付款 · '+items.length+'</h2><p>点开核对金额和分类，确认后才计入收支。</p>'+
+ (items.length?'<div class="box list">'+items.map(([id,src,t,n,c])=>{
+   const d=new Date(t)
+   return '<button class="bill pending" onclick="Ledger.reviewItem('+id+')"><span>'+escapeText(src)+' · '+escapeText(c||'待分类')+'<small>'+day(d)+' '+time(d)+'</small></span><b>'+(n?'¥ '+money(n):'填写金额')+' ›</b></button>'
+ }).join('')+'</div>':'<div class="box empty">全部处理完了</div>')
+}
+function setMode(review){
+ Ledger.configure(review,Ledger.delay(),Ledger.timeout())
+ refresh()
+ toast(review?'已开启逐笔确认':'已恢复自动入账')
+}
+function saveTimes(){
+ const start=$('waitTime').value.trim(),end=$('closeTime').value.trim()
+ if(![start,end].every(v=>/^\d+(\.\d)?$/.test(v))||+start>60||+end>600){
+   $('timingError').textContent='弹出延迟为 0–60 秒，收起时间为 0–600 秒，最多 1 位小数'
+   return
+ }
+ Ledger.configure(Ledger.review(),Math.round(+start*1000),Math.round(+end*1000))
+ refresh();toast('已保存弹窗时间')
+}
+function paymentOptions(){
+ const review=Ledger.review()
+ return '<section class="box"><h3>入账方式</h3><div class="tabs modes"><button id="automatic" class="'+(!review?'active':'')+'" onclick="setMode(false)">自动入账</button><button id="review" class="'+(review?'active':'')+'" onclick="setMode(true)">逐笔确认</button></div>'+
+ (review?'<p>每笔识别到的付款都会弹窗。已知金额和分类会自动填好，确认后才入账。点「稍后」可回首页处理。</p>':
+ '<p>识别成功直接入账。已在待确认列表的付款仍需手动确认。</p><div class="row">识别失败时弹窗<button class="link" onclick="Ledger.togglePrompt(!Ledger.prompts());refresh()">'+(Ledger.prompts()?'已开启 · 关闭':'已关闭 · 开启')+'</button></div>')+
+ '<div class="row"><button class="link" onclick="Ledger.settings(2)">'+(Ledger.overlay()?'悬浮窗已授权 ›':'授权悬浮窗 ›')+'</button><button class="link" onclick="Ledger.openPrompt(true)">立即预览</button></div></section>'+
+ '<section class="box"><h3>付款弹窗时间</h3><label>延迟弹出<input type="number" inputmode="decimal" min="0" max="60" step="0.1" id="waitTime" value="'+Ledger.delay()/1000+'"> 秒</label>'+
+ '<label>自动收起<input type="number" inputmode="decimal" min="0" max="600" step="0.1" id="closeTime" value="'+Ledger.timeout()/1000+'"> 秒</label>'+
+ '<p>延迟填 0 立即弹出，收起填 0 常驻。开始填写后不会自动收起。超时只收起窗口，不会入账。</p><p id="timingError"></p><button class="primary wide" onclick="saveTimes()">保存时间</button></section>'
 }

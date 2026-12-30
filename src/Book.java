@@ -10,45 +10,28 @@ class Book extends SQLiteOpenHelper {
    if(instance==null)instance=new Book(c.getApplicationContext());
    return instance;
  }
- private Book(Context c){super(c,"ledger.db",null,2);}
+ private Book(Context c){super(c,"ledger.db",null,3);Prompt.init(c);}
  private void createInbox(SQLiteDatabase db){
    db.execSQL("CREATE TABLE IF NOT EXISTS inbox(id INTEGER PRIMARY KEY AUTOINCREMENT,source TEXT,stamp INTEGER,token INTEGER,UNIQUE(source,stamp,token))");
  }
  public void onCreate(SQLiteDatabase db){
-   createInbox(db);
+   createInbox(db);Inbox.upgrade(db);
    db.execSQL("CREATE TABLE bills(id INTEGER PRIMARY KEY AUTOINCREMENT, cents INTEGER, category TEXT, note TEXT, source TEXT, stamp INTEGER, created INTEGER)");
    db.execSQL("CREATE INDEX bytime ON bills(stamp)");
    db.execSQL("CREATE TABLE recent(source TEXT, cents INTEGER, seen INTEGER)");
  }
- public void onUpgrade(SQLiteDatabase db,int a,int b){if(a<2)createInbox(db);}
- static class Item {
-   final long id,stamp;
-   final String source;
-   Item(long id,String source,long stamp){this.id=id;this.source=source;this.stamp=stamp;}
- }
- void offer(String source,long stamp,int token){
-   writer.execute(()->{
-     SQLiteDatabase db=getWritableDatabase();
-     try(Cursor c=db.rawQuery("SELECT 1 FROM bills WHERE source=? AND stamp BETWEEN ? AND ? UNION ALL SELECT 1 FROM inbox WHERE source=? AND token=? AND stamp BETWEEN ? AND ? LIMIT 1",
-       new String[]{source,""+(stamp-10000),""+(stamp+10000),source,""+token,""+(stamp-30000),""+(stamp+30000)})){
-       if(c.moveToFirst())return;
-     }
-     db.execSQL("INSERT OR IGNORE INTO inbox(source,stamp,token) VALUES(?,?,?)",new Object[]{source,stamp,token});
-     Prompt.later();
-   });
- }
- Item next(){
-   try(Cursor c=getReadableDatabase().rawQuery("SELECT id,source,stamp FROM inbox WHERE stamp<=? ORDER BY stamp LIMIT 1",new String[]{""+(System.currentTimeMillis()-4000)})){
-     return c.moveToFirst()?new Item(c.getLong(0),c.getString(1),c.getLong(2)):null;
-   }
- }
+ public void onUpgrade(SQLiteDatabase db,int a,int b){if(a<2)createInbox(db);if(a<3)Inbox.upgrade(db);}
+ Inbox.Item item(long id){return Inbox.find(getReadableDatabase(),id);}
+ void defer(long id){getWritableDatabase().execSQL("UPDATE inbox SET deferred=1 WHERE id=?",new Object[]{id});}
+ String pendingRows(){return Inbox.rows(getReadableDatabase());}
  int countPending(){
    return (int)DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT count(*) FROM inbox",null);
  }
- synchronized boolean resolve(Item item,long cents,String category,String note){
+ synchronized boolean resolve(Inbox.Item item,long cents,String category,String note){
    SQLiteDatabase db=getWritableDatabase();
    db.beginTransaction();
    try{
+     db.execSQL("INSERT INTO handled SELECT source,stamp,token,cents FROM inbox WHERE id=?",new Object[]{item.id});
      if(db.delete("inbox","id=?",new String[]{""+item.id})!=1)return false;
      if(cents>0){
        if(!save(0,-cents,category,note,item.source,item.stamp))return false;
@@ -59,7 +42,7 @@ class Book extends SQLiteOpenHelper {
    }finally{db.endTransaction();}
  }
  boolean hasBill(long time,long cents){
-   try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM bills WHERE stamp BETWEEN ? AND ? AND cents=? LIMIT 1",
+   try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM bills WHERE stamp BETWEEN ?1 AND ?2 AND cents=?3 UNION ALL SELECT 1 FROM inbox WHERE source='支付宝' AND stamp BETWEEN ?1 AND ?2 AND cents=-?3 LIMIT 1",
        new String[]{""+(time-60000),""+(time+60000),""+(-cents)})){return c.moveToFirst();}
  }
  synchronized boolean recover(long time,Rule.Result r){
@@ -67,12 +50,17 @@ class Book extends SQLiteOpenHelper {
    return save(0,-r.cents,r.category,"","支付宝",time);
  }
  private final java.util.concurrent.ExecutorService writer=java.util.concurrent.Executors.newSingleThreadExecutor();
- void capture(String source,Rule.Result result,boolean page){
-   if(result.cents<=0){Diagnostics.log(source,page,result.reason);return;}
-   writer.execute(()->writeCapture(source,result,page));
+ void capture(String source,Rule.Result result,boolean page){capture(source,result,page,System.currentTimeMillis(),0);}
+ void capture(String source,Rule.Result result,boolean page,long stamp,long token){
+   if(result.cents<=0&&!result.prompt){Diagnostics.log(source,page,result.reason);return;}
+   boolean review=Prompt.review();
+   writer.execute(()->writeCapture(source,result,page,stamp,token,review));
  }
- private synchronized void writeCapture(String source,Rule.Result result,boolean page){
+ private synchronized void writeCapture(String source,Rule.Result result,boolean page,long stamp,long token,boolean review){
    try{
+     if(Inbox.enqueue(getWritableDatabase(),source,result,stamp,token,review||Prompt.review())){
+       Diagnostics.log(source,page,result.cents>0?"待确认或已合并":result.reason+" · 待核对");return;
+     }
      Diagnostics.log(source,page,record(source,result)?"已自动记账":"60 秒内同渠道同金额，已合并");
    }catch(SQLiteException e){Diagnostics.log(source,page,"写入失败，请检查存储空间");}
  }
@@ -91,7 +79,7 @@ class Book extends SQLiteOpenHelper {
      }
      db.delete("recent","source=? AND cents=?",args);
      db.execSQL("INSERT INTO recent VALUES(?,?,?)",new Object[]{source,cents,now});
-     db.delete("inbox","source=? AND stamp BETWEEN ? AND ?",new String[]{source,""+(now-10000),""+(now+10000)});
+     db.delete("inbox","review=0 AND source=? AND stamp BETWEEN ? AND ?",new String[]{source,""+(now-10000),""+(now+10000)});
      db.setTransactionSuccessful();
    }finally{db.endTransaction();}
    Prompt.sync();
