@@ -3,9 +3,34 @@ import android.app.Notification;
 import android.service.notification.*;
 import android.os.Bundle;
 public class Receipts extends NotificationListenerService {
- public void onListenerConnected(){Diagnostics.notifications=true;}
- public void onListenerDisconnected(){Diagnostics.notifications=false;}
- public void onDestroy(){Diagnostics.notifications=false;super.onDestroy();}
+ private static volatile Receipts listener;
+ public void onListenerConnected(){listener=this;Diagnostics.notifications=true;}
+ public void onListenerDisconnected(){if(listener==this){listener=null;Diagnostics.notifications=false;}}
+ public void onDestroy(){onListenerDisconnected();super.onDestroy();}
+ static String pending(Book book,long wanted,long amount){
+   Receipts service=listener;
+   if(service==null)return "未连接通知服务";
+   try{
+     StatusBarNotification[] items=service.getActiveNotifications();
+     if(items==null)return "无法读取通知";
+     org.json.JSONArray rows=new org.json.JSONArray();
+     long now=System.currentTimeMillis();
+     for(StatusBarNotification item:items){
+       long stamp=item.getPostTime();
+       if(!"支付宝".equals(Rule.channel(item.getPackageName()))||stamp>now||now-stamp>86400000L)continue;
+       Notification a=item.getNotification();
+       if(a.extras==null||(a.flags&Notification.FLAG_GROUP_SUMMARY)!=0)continue;
+       if(!"交易提醒".contentEquals(a.extras.getCharSequence(Notification.EXTRA_TITLE,"")))continue;
+       Rule.Result result=parse(a,"支付宝");
+       if(result.cents<=0)continue;
+       if(wanted==stamp&&amount==result.cents)
+         return book.recover(stamp,result)?"已补记":"已有相似账单，未重复写入";
+       if(wanted==0&&!book.hasBill(stamp,result.cents))
+         rows.put(new org.json.JSONArray().put(stamp).put(result.cents).put(result.category));
+     }
+     return wanted==0?rows.toString():"通知已变化，请重新检查";
+   }catch(RuntimeException e){return "检查失败，请确认通知权限和存储空间";}
+ }
  public void onNotificationPosted(StatusBarNotification n){
    String src=Rule.channel(n.getPackageName());
    if(src==null)return;
@@ -14,9 +39,13 @@ public class Receipts extends NotificationListenerService {
    if((a.flags&Notification.FLAG_GROUP_SUMMARY)!=0){Diagnostics.log(src,false,"分组摘要，已跳过");return;}
    Bundle b=a.extras;
    if(b==null){Diagnostics.log(src,false,"无通知内容");return;}
+   Book.of(this).capture(src,parse(a,src),false);
+ }
+ private static Rule.Result parse(Notification a,String src){
+   Bundle b=a.extras;
    String title=b.getCharSequence(Notification.EXTRA_TITLE,"").toString();
    CharSequence body=b.getCharSequence(Notification.EXTRA_BIG_TEXT);
    if(body==null)body=b.getCharSequence(Notification.EXTRA_TEXT,"");
-   Book.of(this).capture(src,Rule.notification(src,title,body.toString(),Notification.CATEGORY_MESSAGE.equals(a.category)),false);
+   return Rule.notification(src,title,body.toString(),Notification.CATEGORY_MESSAGE.equals(a.category));
  }
 }

@@ -17,6 +17,14 @@ class Book extends SQLiteOpenHelper {
    db.execSQL("CREATE TABLE recent(source TEXT, cents INTEGER, seen INTEGER)");
  }
  public void onUpgrade(SQLiteDatabase db,int a,int b){}
+ boolean hasBill(long time,long cents){
+   try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM bills WHERE stamp BETWEEN ? AND ? AND cents=? LIMIT 1",
+       new String[]{""+(time-60000),""+(time+60000),""+(-cents)})){return c.moveToFirst();}
+ }
+ synchronized boolean recover(long time,Rule.Result r){
+   if(hasBill(time,r.cents))return false;
+   return save(0,-r.cents,r.category,"","支付宝",time);
+ }
  private final java.util.concurrent.ExecutorService writer=java.util.concurrent.Executors.newSingleThreadExecutor();
  void capture(String source,Rule.Result result,boolean page){
    if(result.cents<=0){Diagnostics.log(source,page,result.reason);return;}

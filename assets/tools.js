@@ -58,10 +58,28 @@ function diagnosis(a,b){
  const status=(enabled,live)=>!enabled?'未授权':live?'已连接':'已授权，等待连接'
  $('main').innerHTML=returnLink+'<div class="row"><h2>识别诊断</h2><button class="link" onclick="refresh()">刷新</button></div>'+
  '<div class="box"><div class="row">通知监听<b>'+status(a,notify)+'</b></div><br><div class="row">付款页识别<b>'+status(b,access)+'</b></div><p>若一直等待连接，请在系统设置中重新开启对应服务。</p></div>'+
+ '<div class="box"><h3>漏记补录</h3><p>仅检查近 24 小时仍在通知栏的支付宝交易提醒。核对后再补记。</p><button class="link" onclick="checkPending()">检查支付宝通知 ›</button><div id="pending"></div></div>'+
  '<div class="row"><h3>近期处理记录</h3><button class="link" onclick="Ledger.clearDiagnostics();refresh()">清空</button></div>'+
  '<p>仅在内存中保留最近 20 条，进程结束后清空。模拟测试不计入这里。</p>'+
  (events.length?events.map(([ts,src,type,reason])=>{
    const d=new Date(ts)
    return '<div class="box event"><small>'+time(d)+':'+pad(d.getSeconds())+' · '+src+' · '+type+'</small><h3>'+escapeText(reason)+'</h3></div>'
  }).join(''):'<div class="box"><h3>暂无识别记录</h3><p>付款后返回这里查看。若仍为空，请检查付款通知是否包含详情，以及成功页是否有可读取的文字。</p></div>')
+}
+function checkPending(){
+ const raw=Ledger.pending(0,0)
+ const panel=$('pending')
+ if(!raw.startsWith('[')){panel.textContent=raw;return}
+ const list=JSON.parse(raw)
+ panel.innerHTML=list.length?list.map(([stamp,n,c])=>{
+   const d=new Date(stamp)
+   return '<div class="row"><div><b>¥ '+money(n)+' · '+escapeText(c)+'</b><br><small>'+day(d)+' '+time(d)+'</small></div><button class="link" onclick="recoverBill('+stamp+','+n+')">补记</button></div>'
+ }).join(''):'<p>未找到待补记的交易提醒。已清除的通知请手动补记。</p>'
+}
+function recoverBill(stamp,n){
+ const result=Ledger.pending(stamp,n)
+ if(result!=='已补记'){$('pending').textContent=result;return}
+ const d=new Date(stamp)
+ month=new Date(d.getFullYear(),d.getMonth(),1)
+ done(result)
 }

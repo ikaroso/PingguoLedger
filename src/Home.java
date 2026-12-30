@@ -37,6 +37,7 @@ public class Home extends Activity {
  public void onBackPressed(){web.evaluateJavascript("window.back && back()",r->{if(!"true".equals(r))moveTaskToBack(true);});}
  protected void onDestroy(){web.destroy();super.onDestroy();}
  public class Bridge {
+   @JavascriptInterface public String pending(long time,long amount){return Receipts.pending(book,time,amount);}
    @JavascriptInterface public String simulate(int channel,int mode,String amount){
      Rule.Result r=Rule.simulate(channel,mode,amount);
      return new org.json.JSONArray().put(r.cents).put(r.reason).put(r.category).toString();

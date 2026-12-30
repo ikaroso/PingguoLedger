@@ -20,7 +20,20 @@ class Rule {
      this.cents=cents;this.reason=reason;this.category=category;
    }
  }
+ static final Pattern expense=Pattern.compile("^(?:你|您)有一笔\\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})(\\.[0-9]{1,2})?\\s*元的支出(?=[，,。！!；;\\s]|$)");
  static Result notification(String src,String title,String body,boolean message){
+   if("支付宝".equals(src)&&"交易提醒".equals(title.trim())&&body.length()<=5000){
+     Matcher m=expense.matcher(body.trim());
+     if(m.find()){
+       if(reject.matcher(body).find()||body.contains("已取消")||body.contains("待确认")||body.contains("尚未完成"))
+         return new Result("交易可能未完成或已撤销");
+       String amount=m.group(1).replace(",","")+(m.group(2)==null?"":m.group(2));
+       if(amount.matches(num)&&new BigDecimal(amount).signum()>0)
+         return new Result(new BigDecimal(amount).movePointRight(2).longValueExact(),"识别成功",
+           body.contains("淘宝")||body.contains("天猫")||body.contains("确认收货")?"购物":"其他");
+       return new Result("支出金额无效");
+     }
+   }
    if(message&&!title.matches("微信支付|微信支付凭证|支付宝支付助手"))return new Result("聊天消息，已忽略");
    if(src.equals("微信") && !title.matches("微信支付|微信支付凭证|微信|微信支付\\s*[-·]\\s*支付成功"))
      return new Result("未匹配微信支付标题");
@@ -46,6 +59,7 @@ class Rule {
  static Result simulate(int channel,int mode,String amount){
    if(!amount.matches("[0-9]{1,7}(\\.[0-9]{1,2})?"))return new Result("金额格式有误");
    String src=channel==0?"微信":"支付宝";
+   if(channel==1&&mode==0)return notification(src,"交易提醒","你有一笔"+amount+"元的支出，点击领3元话费券。确认收货后查看订单。",false);
    if(mode==1)return inspect((channel==0?"支付成功":"付款成功")+"\n地铁\n￥"+amount+"\n完成",true);
    String body=mode==2?"退款成功 "+amount+"元":mode==3?"支付成功 金额已隐藏":
       mode==4?"支付成功 "+amount+"元 优惠 "+(new BigDecimal(amount).compareTo(new BigDecimal("0.01"))==0?"0.02":"0.01")+"元":
