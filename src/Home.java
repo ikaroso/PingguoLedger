@@ -33,10 +33,16 @@ public class Home extends Activity {
    setContentView(web);
    web.loadUrl("file:///android_asset/index.html");
  }
- protected void onResume(){super.onResume();web.evaluateJavascript("window.refresh && refresh()",null);}
+ protected void onResume(){super.onResume();web.evaluateJavascript("window.refresh && refresh()",null);Prompt.resume(this);}
+ protected void onPause(){Prompt.pause(this);super.onPause();}
  public void onBackPressed(){web.evaluateJavascript("window.back && back()",r->{if(!"true".equals(r))moveTaskToBack(true);});}
  protected void onDestroy(){web.destroy();super.onDestroy();}
  public class Bridge {
+   @JavascriptInterface public int inbox(){return book.countPending();}
+   @JavascriptInterface public boolean prompts(){return Prompt.enabled(Home.this);}
+   @JavascriptInterface public boolean overlay(){return Settings.canDrawOverlays(Home.this);}
+   @JavascriptInterface public void togglePrompt(boolean on){getSharedPreferences("options",0).edit().putBoolean("prompt",on).apply();}
+   @JavascriptInterface public void openPrompt(boolean preview){runOnUiThread(()->Prompt.show(true,preview));}
    @JavascriptInterface public String pending(long time,long amount){return Receipts.pending(book,time,amount);}
    @JavascriptInterface public String simulate(int channel,int mode,String amount){
      Rule.Result r=Rule.simulate(channel,mode,amount);
@@ -59,7 +65,10 @@ public class Home extends Activity {
    }
    @JavascriptInterface public void settings(int type){
      runOnUiThread(()->{
-       try{startActivity(new Intent(type==0?Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS:Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+       try{
+         if(type==2)startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));
+         else startActivity(new Intent(type==0?Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS:Settings.ACTION_ACCESSIBILITY_SETTINGS));
+       }
        catch(Exception e){Toast.makeText(Home.this,"请在系统设置中搜索通知使用权或无障碍",Toast.LENGTH_LONG).show();}
      });
    }

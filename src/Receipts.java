@@ -4,7 +4,7 @@ import android.service.notification.*;
 import android.os.Bundle;
 public class Receipts extends NotificationListenerService {
  private static volatile Receipts listener;
- public void onListenerConnected(){listener=this;Diagnostics.notifications=true;}
+ public void onListenerConnected(){Prompt.init(this);listener=this;Diagnostics.notifications=true;}
  public void onListenerDisconnected(){if(listener==this){listener=null;Diagnostics.notifications=false;}}
  public void onDestroy(){onListenerDisconnected();super.onDestroy();}
  static String pending(Book book,long wanted,long amount){
@@ -39,13 +39,22 @@ public class Receipts extends NotificationListenerService {
    if((a.flags&Notification.FLAG_GROUP_SUMMARY)!=0){Diagnostics.log(src,false,"分组摘要，已跳过");return;}
    Bundle b=a.extras;
    if(b==null){Diagnostics.log(src,false,"无通知内容");return;}
-   Book.of(this).capture(src,parse(a,src),false);
+   Rule.Result result=parse(a,src);
+   Book book=Book.of(this);
+   book.capture(src,result,false);
+   if(result.prompt)
+     book.offer(src,n.getPostTime(),n.getKey().hashCode());
  }
  private static Rule.Result parse(Notification a,String src){
    Bundle b=a.extras;
    String title=b.getCharSequence(Notification.EXTRA_TITLE,"").toString();
-   CharSequence body=b.getCharSequence(Notification.EXTRA_BIG_TEXT);
-   if(body==null)body=b.getCharSequence(Notification.EXTRA_TEXT,"");
-   return Rule.notification(src,title,body.toString(),Notification.CATEGORY_MESSAGE.equals(a.category));
+   return Rule.notification(src,title.trim(),body(b),Notification.CATEGORY_MESSAGE.equals(a.category));
+ }
+ private static String body(Bundle b){
+   CharSequence full=b.getCharSequence(Notification.EXTRA_BIG_TEXT);
+   if(full!=null&&!full.toString().trim().isEmpty())return full.toString();
+   CharSequence[] lines=b.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+   if(lines!=null&&lines.length>0)return android.text.TextUtils.join("\n",lines);
+   return b.getCharSequence(Notification.EXTRA_TEXT,"").toString();
  }
 }

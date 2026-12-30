@@ -14,14 +14,33 @@ class Rule {
  static final Pattern money=Pattern.compile("[¥￥]\\s*"+num+"(?![0-9.])|(?<![0-9.\\-])"+num+"\\s*元");
  static final class Result {
    final long cents;
+   final boolean prompt;
    final String reason,category;
    Result(String reason){this(0,reason,"");}
    Result(long cents,String reason,String category){
-     this.cents=cents;this.reason=reason;this.category=category;
+     this(cents,reason,category,false);
+   }
+   Result(long cents,String reason,String category,boolean prompt){
+     this.prompt=prompt;this.cents=cents;this.reason=reason;this.category=category;
    }
  }
  static final Pattern expense=Pattern.compile("^(?:你|您)有一笔\\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})(\\.[0-9]{1,2})?\\s*元的支出(?=[，,。！!；;\\s]|$)");
+ static final Pattern hidden=Pattern.compile("金额.{0,3}(?:隐藏|不可见|保密)|[¥￥]\\s*[*＊]+|[*＊]+元");
+ static final Pattern invalid=Pattern.compile("取消|关闭|未支付|未付款|未完成|待确认|付款码|收款|到账|还款成功|待付款|安全提醒|优惠活动|领取福利");
+ static final Pattern promotion=Pattern.compile("支付成功后|付款成功后|成功即可|成功可领|支付成功可|支付成功有|支付成功得|有机会|领福利|限时|促销|支付攻略|支付有礼|消费满|满减|抽奖|周报|月报|汇总|笔支出合计|累计|教程|示例|模拟|如何|如果|若您|是否|尚未|失败|成功率|成功通知设置|提醒设置");
+ static final Pattern completed=Pattern.compile("^(?:微信支付[：: ]*)?(?:你|您)?(?:已成功支付|支付成功|付款成功|已付款|已支付|扣款成功|成功扣款|消费成功|成功付款)(?=$|[\\s，。！!,:：¥￥0-9])");
+ static final Pattern directed=Pattern.compile("^(?:你|您)(?:已)?向[^\\n]{1,35}付款(?=$|[\\s，。！!,:：¥￥0-9])");
+ static final Pattern voucher=Pattern.compile("^(?:微信)?(?:支付|付款)凭证(?:$|[：:，\\s].*)",Pattern.DOTALL);
+ static Result uncertain(String reason){return new Result(0,reason,"",true);}
  static Result notification(String src,String title,String body,boolean message){
+   title=title.trim();body=body.trim();
+   boolean wx="微信".equals(src);
+   if(!(wx?title.matches("微信支付|微信支付凭证|微信支付\\s*[-·]\\s*支付成功"):
+        "支付宝".equals(src)&&title.matches("交易提醒|支付宝|支付宝支付助手|支付成功|付款成功|支出提醒|支付宝通知")))
+     return new Result("非支付来源标题，已忽略");
+   if(message&&!title.matches("微信支付|微信支付凭证|支付宝支付助手"))return new Result("聊天消息，已忽略");
+   if(body.length()>5000||reject.matcher(body).find()||invalid.matcher(body).find())
+     return new Result("未确认支出，已忽略");
    if("支付宝".equals(src)&&"交易提醒".equals(title.trim())&&body.length()<=5000){
      Matcher m=expense.matcher(body.trim());
      if(m.find()){
@@ -34,10 +53,16 @@ class Rule {
        return new Result("支出金额无效");
      }
    }
-   if(message&&!title.matches("微信支付|微信支付凭证|支付宝支付助手"))return new Result("聊天消息，已忽略");
-   if(src.equals("微信") && !title.matches("微信支付|微信支付凭证|微信|微信支付\\s*[-·]\\s*支付成功"))
-     return new Result("未匹配微信支付标题");
-   return inspect(title+"\n"+body,false);
+   if(promotion.matcher(body).find())return new Result("活动或汇总消息，已忽略");
+   boolean maskedExpense=!wx&&title.equals("交易提醒")&&body.matches("(?s)^(?:你|您)有一笔[\\s*＊¥￥]+元的支出.*");
+   boolean evidence=maskedExpense||completed.matcher(body).find()||directed.matcher(body).find()||
+       (wx&&voucher.matcher(body).matches())||title.matches("支付成功|付款成功|微信支付凭证|微信支付\\s*[-·]\\s*支付成功");
+   if(!evidence)return new Result("缺少明确的付款凭证，已忽略");
+   if(hidden.matcher(body).find())return uncertain("金额已隐藏");
+   if(body.matches("(?s).*(优惠券|话费券|代金券|立减|返现|余额|积分|领\\s*\\d+元|元券).*"))return new Result("含优惠或余额，无法确认支出");
+   Result parsed=inspect(title+"\n"+body,false);
+   if(parsed.cents>0)return parsed;
+   return uncertain(parsed.reason);
  }
  static long parse(String s,boolean page){return inspect(s,page).cents;}
  static Result inspect(String s,boolean page){
