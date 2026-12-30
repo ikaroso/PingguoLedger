@@ -47,6 +47,7 @@ const paths={
  星光:'M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2Z',
  天色:'M12 3v2M5.6 5.6l1.4 1.4M18.4 5.6l-1.4 1.4M3 16h18M7 16a5 5 0 0 1 10 0M5 20h14',
  触感:'M5 9v6M2 11v2M19 9v6M22 11v2M9 5h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
+ 实验:'M9 3h6M10 3v6l-5 8.5A2 2 0 0 0 6.7 20.5h10.6a2 2 0 0 0 1.7-3L14 9V3M8.5 14h7',
  左:'M15 18l-6-6 6-6',
  右:'M9 6l6 6-6 6',
  餐饮:'M4 3V9Q7 13 10 9V3 M7 3V21 M18 21V3Q13 5 14 14H18',
@@ -122,9 +123,10 @@ function refresh(){
  const mLabel=monthLabel(),scene=heroScene()
  let html='<section class="card" style="background:'+scene.theme.bg+';border-color:'+scene.theme.border+';box-shadow:0 10px 24px '+scene.theme.shadow+'">'+scene.svg+'<i class="cardSheen" aria-hidden="true"></i><div class="month"><button aria-label="上个月" onclick="move(-1)">'+chev('左')+'</button><select onchange="move(+this.value)">'+options+'</select><button aria-label="下个月" onclick="move(1)">'+chev('右')+'</button>'+(isThisMonth()?'':'<button class="todayPill" id="backToday" onclick="jumpToday()">回本月</button>')+'</div><small>'+mLabel+'支出</small><div class="total"><span>¥</span>'+fmtMoney(out)+'</div><div class="split"><div><small>收入</small><b>¥ '+fmtMoney(inc)+'</b></div><div><small>结余</small><b>'+signedYuan(inc-out)+'</b></div></div></section>'
  if(tab===1){
- html+='<div class="tabs subTabs"><button id="sv0" class="'+(statsView===0?'active':'')+'" onclick="setStatsView(0)">分类总览</button><button id="sv1" class="'+(statsView===1?'active':'')+'" onclick="setStatsView(1)">金币罐</button><button id="sv2" class="'+(statsView===2?'active':'')+'" onclick="setStatsView(2)">全年洞察</button></div>'
+ html+='<div class="tabs subTabs"><button id="sv0" class="'+(statsView===0?'active':'')+'" onclick="setStatsView(0)">分类总览</button><button id="sv1" class="'+(statsView===1?'active':'')+'" onclick="setStatsView(1)">金币罐</button><button id="sv2" class="'+(statsView===2?'active':'')+'" onclick="setStatsView(2)">全年洞察</button><button id="sv3" class="'+(statsView===3?'active':'')+'" onclick="setStatsView(3)">实验统计</button></div>'
  if(statsView===1)html+=jarPanel(rows)
  else if(statsView===2)html+=yearInsightsPanel()
+ else if(statsView===3)html+=labPanel(rows,out,inc)
  else{
    html+='<h2>'+mLabel+'支出分析</h2>'
    if(!out)html+=emptyBox(mLabel+'暂无支出','点下方「记一笔」新增记录，或切换其他月份查看')
@@ -141,14 +143,15 @@ function refresh(){
  if(!tab){if($('search'))$('search').value=query;renderRows()}
  if(tab===1&&statsView===1)mountJar(rows)
  if(tab===1&&statsView===2)scrollHeatToSelected()
+ if(tab===1&&statsView===3)drawPoster()
  if(fxCardOn())scheduleCardFx()
 }
-let current,sign,category,locked,autoAmount
+let current,sign,category,locked,autoAmount,memoCandidates=[]
 function edit(id){
- current=id?(rows.find(r=>r[0]===id)||(typeof yearCache!=='undefined'&&yearCache.allRows&&yearCache.allRows.find(r=>r[0]===id))):null
+ current=id?(rows.find(r=>r[0]===id)||(typeof yearCache!=='undefined'&&yearCache.allRows&&yearCache.allRows.find(r=>r[0]===id))||(typeof labCache!=='undefined'&&labCache.allRows&&labCache.allRows.find(r=>r[0]===id))):null
  if(id&&!current){toast('未找到该记录');return}
  let now=new Date(),d=current?new Date(current[5]):day(now).slice(0,7)===day(month).slice(0,7)?now:new Date(+month+43200000)
- $('form').innerHTML='<div class="row"><div class="tabs"><button id="minus" onclick="choose(-1)">支出</button><button id="plus" onclick="choose(1)">收入</button></div><button onclick="back()">取消</button></div><div class="amount">¥<input inputmode="decimal" id="value" maxlength="10" placeholder="0.00"></div><label>备注<input maxlength="80" id="note" placeholder="商家或一句话，如 200 山姆"></label><div id="suggestion" class="row"></div><div class="grid" id="cats"></div><label>时间<input type="datetime-local" id="stamp"></label><p id="err"></p><div class="row">'+(id?'<button class="danger" id="delete" onclick="removeBill()">删除</button>':'')+'<button class="primary" onclick="save()">保存</button></div>'
+ $('form').innerHTML='<div class="row"><div class="tabs"><button id="minus" onclick="choose(-1)">支出</button><button id="plus" onclick="choose(1)">收入</button></div><button onclick="back()">取消</button></div><div class="amount">¥<input inputmode="decimal" id="value" maxlength="10" placeholder="0.00"></div><label>备注<input maxlength="80" id="note" placeholder="商家或一句话，如 200 山姆"></label><div id="memoChips" class="memoChips"></div><div id="suggestion" class="row"></div><div class="grid" id="cats"></div><label>时间<input type="datetime-local" id="stamp"></label><p id="err"></p><div class="row">'+(id?'<button class="danger" id="delete" onclick="removeBill()">删除</button>':'')+'<button class="primary" onclick="save()">保存</button></div>'
  $('stamp').value=day(d)+'T'+time(d)
  if(current){$('value').value=money(Math.abs(current[1]));$('note').value=current[3]}
  autoAmount=false
@@ -168,6 +171,38 @@ function quickNote(){
  if(last&&!/^\d+$/.test(last[1]))return {amount:last[2],memo:last[1].trim()}
  return {memo:raw}
 }
+function getMemoList(q){
+ try{
+   if(window.Ledger&&Ledger.memoSuggest)return JSON.parse(Ledger.memoSuggest(q,sign))
+ }catch(e){}
+ if(typeof aggregateMemos!=='function')return []
+ const nq=normMemo(q)
+ return aggregateMemos(rows,sign)
+   .filter(st=>!nq||st.key.includes(nq)||st.label.toLowerCase().includes(nq)||st.topCat.toLowerCase().includes(nq))
+   .sort((a,b)=>((b.key.startsWith(nq)?1000:0)+b.count*2.5)-((a.key.startsWith(nq)?1000:0)+a.count*2.5)||b.last-a.last)
+   .slice(0,6).map(st=>[st.label,st.topCat,st.count,st.avg,st.total,st.last])
+}
+function renderMemoChips(query){
+ const box=$('memoChips')
+ if(!box)return
+ const q=String(query||'').trim(),nq=typeof normMemo==='function'?normMemo(q):q.toLowerCase()
+ const list=getMemoList(q).filter(([label])=>!nq||(typeof normMemo==='function'?normMemo(label):label.toLowerCase())!==nq).slice(0,6)
+ memoCandidates=list
+ if(!list.length){box.innerHTML='';return}
+ const noVal=!$('value').value.trim()
+ box.innerHTML=list.map(([label,cat,cnt,avg],i)=>'<button type="button" class="memoChip" onclick="pickMemo('+i+')">'+escapeText(label)+(cnt>=2&&noVal?'<small>均¥'+Math.round(avg/100)+'</small>':'')+'</button>').join('')
+}
+function pickMemo(idx){
+ const item=memoCandidates[idx]
+ if(!item)return
+ const [label,cat]=item
+ haptic(0)
+ const raw=$('note').value.trim()
+ const amtHead=!current&&raw.match(/^((?:[¥￥]\s*)?\d{1,7}(?:\.\d{1,2})?(?:\s+|元\s*)).*$/)
+ $('note').value=amtHead?amtHead[1]+label:label
+ if(!locked&&cat&&cat!=='其他')category=cat
+ infer(true)
+}
 function infer(fill){
  const parsed=quickNote(),value=$('value')
  if(fill&&(!value.value||autoAmount)){
@@ -176,11 +211,22 @@ function infer(fill){
  }
  const memo=autoAmount?parsed.memo:$('note').value.trim()
  const hour=new Date($('stamp').value).getHours()
- const guess=memo?Ledger.suggest(memo,Number.isFinite(hour)?hour:-1,sign>0):'其他'
+ let learned=''
+ if(memo){
+   try{
+     if(window.Ledger&&Ledger.memoCategory)learned=Ledger.memoCategory(memo,sign)||''
+     else if(typeof aggregateMemos==='function'){
+       const k=normMemo(memo),hit=aggregateMemos(rows,sign).find(x=>x.key===k)
+       if(hit)learned=hit.topCat
+     }
+   }catch(e){}
+ }
+ const guess=learned||(memo?Ledger.suggest(memo,Number.isFinite(hour)?hour:-1,sign>0):'其他')
  if(!locked)category=guess
  const parent=category.split('·')[0]
  for(const node of $('cats').children)node.className=node.textContent===parent?'active':''
- $('suggestion').innerHTML=locked?'<small>已选 · '+escapeText(category)+'</small><button class="link" onclick="locked=false;infer(false)">恢复自动</button>':memo&&guess!=='其他'?'<small>自动分类 · '+escapeText(category)+'</small>':''
+ $('suggestion').innerHTML=locked?'<small>已选 · '+escapeText(category)+'</small><button class="link" onclick="locked=false;infer(false)">恢复自动</button>':memo&&guess!=='其他'?'<small>'+(learned?'历史习惯 · ':'自动分类 · ')+escapeText(category)+'</small>':''
+ renderMemoChips(memo)
 }
 function choose(s,c){
  sign=s

@@ -21,6 +21,7 @@ public class Home extends Activity implements SensorEventListener {
  private float gx,gy,gz,lastGx,lastGy;
  private long lastTiltMs;
  private boolean gravityInit;
+ private volatile byte[] pendingPng;
  private void captureIntent(Intent intent){
    if(intent==null)return;
    long id=intent.getLongExtra("review_id",0);
@@ -121,7 +122,36 @@ public class Home extends Activity implements SensorEventListener {
  }
  protected void onActivityResult(int code,int result,Intent data){
    super.onActivityResult(code,result,data);
+   if(code==126&&(result!=RESULT_OK||data==null||data.getData()==null)){pendingPng=null;return;}
    if(result!=RESULT_OK||data==null||data.getData()==null)return;
+   if(code==126){
+     android.net.Uri uri=data.getData();
+     byte[] png=pendingPng;pendingPng=null;
+     if(png==null)return;
+     new Thread(()->{
+       java.io.OutputStream out=null;
+       try{
+         try{out=getContentResolver().openOutputStream(uri,"wt");}
+         catch(Exception ex){out=getContentResolver().openOutputStream(uri);}
+         if(out==null)throw new java.io.IOException();
+         out.write(png);out.flush();
+         String msg="已保存总结海报 PNG";
+         runOnUiThread(()->{
+           if(!isDestroyed())web.evaluateJavascript("window.toast && toast("+org.json.JSONObject.quote(msg)+",2600)",null);
+           else Toast.makeText(this,msg,Toast.LENGTH_LONG).show();
+         });
+       }catch(Exception e){
+         runOnUiThread(()->{
+           String err="保存图片失败，请检查存储空间";
+           if(!isDestroyed())web.evaluateJavascript("window.toast && toast("+org.json.JSONObject.quote(err)+",2600)",null);
+           else Toast.makeText(this,err,Toast.LENGTH_LONG).show();
+         });
+       }finally{
+         if(out!=null)try{out.close();}catch(java.io.IOException ignored){}
+       }
+     }).start();
+     return;
+   }
    if(code==124){
      android.net.Uri uri=data.getData();
      new Thread(()->{
@@ -228,6 +258,33 @@ public class Home extends Activity implements SensorEventListener {
        Toast.makeText(Home.this,"未找到系统文件保存工具",Toast.LENGTH_SHORT).show();
      }
    });}
+   @JavascriptInterface public void exportPng(String name,String base64){
+     if(base64==null||base64.length()>8000000)return;
+     try{
+       byte[] bytes=android.util.Base64.decode(base64,android.util.Base64.DEFAULT);
+       if(bytes==null||bytes.length==0||bytes.length>6000000)return;
+       pendingPng=bytes;
+       String safe=(name==null||name.trim().isEmpty())?"苹果小账本总结.png":name.replaceAll("[\\\\/:*?\"<>|]","_");
+       if(!safe.endsWith(".png"))safe+=".png";
+       String finalName=safe;
+       runOnUiThread(()->{
+         Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT)
+           .addCategory(Intent.CATEGORY_OPENABLE)
+           .setType("image/png")
+           .putExtra(Intent.EXTRA_TITLE,finalName);
+         try{startActivityForResult(i,126);}catch(ActivityNotFoundException ex){
+           pendingPng=null;
+           Toast.makeText(Home.this,"未找到系统文件保存工具",Toast.LENGTH_SHORT).show();
+         }
+       });
+     }catch(IllegalArgumentException ignored){}
+   }
+   @JavascriptInterface public String memoSuggest(String query,int sign){
+     return book.memoSuggest(query==null?"":query,sign,8);
+   }
+   @JavascriptInterface public String memoCategory(String memo,int sign){
+     return book.memoCategory(memo==null?"":memo,sign);
+   }
    @JavascriptInterface public String checkWechat(){return Receipts.checkWechat(book);}
    @JavascriptInterface public long budget(String key){
      if(key==null)return 0;

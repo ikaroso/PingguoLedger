@@ -351,19 +351,57 @@ final class Prompt {
    note.setBackground(round(fieldBg,dp*2/3));note.setPadding(dp*2/3,dp/2,dp*2/3,dp/2);
    note.setSingleLine();note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
    form.addView(note,fieldGap);
+   List<Memo.Entry> memoHistory=book.recentMemos();
+   HorizontalScrollView chipBar=new HorizontalScrollView(themed);
+   chipBar.setHorizontalScrollBarEnabled(false);
+   LinearLayout chipRow=new LinearLayout(themed);
+   chipRow.setOrientation(LinearLayout.HORIZONTAL);
+   chipBar.addView(chipRow);
+   LinearLayout.LayoutParams chipGap=new LinearLayout.LayoutParams(-1,-2);
+   chipGap.topMargin=dp/3;
+   form.addView(chipBar,chipGap);
    Calendar when=Calendar.getInstance();when.setTimeInMillis(item.stamp);
    TextView hint=new TextView(themed);
    hint.setTextColor(green);hint.setPadding(dp/4,dp/3,0,0);form.addView(hint);
    boolean[] manualCat={false};
    boolean[] touchedCat={false};
+   boolean[] interacting={false};
+   Runnable[] refreshChips={null};
    Runnable updateHint=()->{
      hint.setTextColor(green);
      String memo=note.getText().toString().trim();
      if(memo.isEmpty()){hint.setText("");return;}
-     String guess=Smart.classify(memo,when.get(Calendar.HOUR_OF_DAY),false);
+     String learned=Memo.learnedCategory(memoHistory,memo,-1);
+     String guess=!learned.isEmpty()?learned:Smart.classify(memo,when.get(Calendar.HOUR_OF_DAY),false);
      boolean autoApply=category.getSelectedItemPosition()==0||(!manualCat[0]&&!"其他".equals(guess));
-     hint.setText((autoApply?"将自动归类 · ":"备注建议 · ")+guess);
+     String tag=!learned.isEmpty()?(autoApply?"历史习惯 · ":"历史常用 · "):(autoApply?"将自动归类 · ":"备注建议 · ");
+     hint.setText(tag+guess);
    };
+   refreshChips[0]=()->{
+     chipRow.removeAllViews();
+     String typed=note.getText().toString().trim();
+     List<Memo.Stat> cands=Memo.suggest(memoHistory,typed,-1,6,System.currentTimeMillis());
+     boolean any=false;
+     for(Memo.Stat st:cands){
+       if(!typed.isEmpty()&&st.label.equalsIgnoreCase(typed))continue;
+       any=true;
+       TextView chip=label(themed,st.label,green,12,false);
+       chip.setBackground(ripple(rippleTint,round(badgeBg,dp),dp));
+       chip.setPadding(dp*2/3,dp/4,dp*2/3,dp/4);
+       chip.setOnClickListener(cv->{
+         interacting[0]=true;
+         note.setText(st.label);
+         note.setSelection(st.label.length());
+         if(!manualCat[0]&&!"其他".equals(st.topCategory))select(category,st.topCategory);
+         updateHint.run();
+       });
+       LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2);
+       cp.rightMargin=dp/3;
+       chipRow.addView(chip,cp);
+     }
+     chipBar.setVisibility(any?View.VISIBLE:View.GONE);
+   };
+   refreshChips[0].run();
    category.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
      public void onItemSelected(AdapterView<?> p,View v,int pos,long id){
        if(touchedCat[0])manualCat[0]=pos!=0;
@@ -374,7 +412,7 @@ final class Prompt {
    note.addTextChangedListener(new android.text.TextWatcher(){
      public void beforeTextChanged(CharSequence s,int start,int count,int after){}
      public void onTextChanged(CharSequence s,int start,int before,int count){}
-     public void afterTextChanged(android.text.Editable text){updateHint.run();}
+     public void afterTextChanged(android.text.Editable text){updateHint.run();refreshChips[0].run();}
    });
    LinearLayout actions=new LinearLayout(themed);
    actions.setGravity(Gravity.CENTER_VERTICAL);
@@ -458,7 +496,6 @@ final class Prompt {
    }
    shownValue=value;shownCategory=category;shownInfo=info;
    int close=timeout();
-   boolean[] interacting={false};
    form.setOnTouchListener((view,event)->{interacting[0]=true;return false;});
    for(View field:new View[]{value,note})field.setOnTouchListener((view,event)->{interacting[0]=true;return false;});
    category.setOnTouchListener((view,event)->{interacting[0]=true;touchedCat[0]=true;return false;});
@@ -480,12 +517,13 @@ final class Prompt {
      }
      String memo=note.getText().toString().trim();
      int hour=when.get(Calendar.HOUR_OF_DAY);
+     String learned=memo.isEmpty()?"":Memo.learnedCategory(memoHistory,memo,-1);
+     String smartGuess=!learned.isEmpty()?learned:Smart.classify(memo,hour,false);
      String chosen;
      if(category.getSelectedItemPosition()==0){
-       chosen=Smart.classify(memo,hour,false);
+       chosen=smartGuess;
      }else if(!manualCat[0]&&!memo.isEmpty()){
-       String guess=Smart.classify(memo,hour,false);
-       chosen=!"其他".equals(guess)?guess:category.getSelectedItem().toString();
+       chosen=!"其他".equals(smartGuess)?smartGuess:category.getSelectedItem().toString();
      }else{
        chosen=category.getSelectedItem().toString();
      }

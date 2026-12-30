@@ -184,6 +184,29 @@ public class Check {
      if(!csv.contains("2,2026-12-30,16:40:00,收入,1000.00,1000.00,工资,工资,手动,,\r\n"))throw new AssertionError(csv);
      n+=4;
    }catch(java.io.IOException e){throw new AssertionError(e);}
+   // Memo normalization, local aggregation, ranking & learned category tests
+   if(!"kfc".equals(Memo.normalize("  ＫＦＣ！ "))||!"7-11".equals(Memo.normalize("7-11"))||!"".equals(Memo.normalize("  ")))
+     throw new AssertionError("Memo.normalize failed");
+   long nowTs=1798620000000L;
+   java.util.List<Memo.Entry> memoEntries=java.util.Arrays.asList(
+     new Memo.Entry("楼下老王面馆","餐饮·午餐",-2200,nowTs-1000),
+     new Memo.Entry("楼下老王面馆","餐饮·午餐",-2400,nowTs-86400000L),
+     new Memo.Entry("KFC","餐饮·晚餐",-3500,nowTs-2*86400000L),
+     new Memo.Entry("kfc","餐饮·午餐",-3100,nowTs-3*86400000L),
+     new Memo.Entry("KFC","餐饮·晚餐",-3900,nowTs-4*86400000L),
+     new Memo.Entry("月薪到账","工资",1500000,nowTs-5*86400000L)
+   );
+   java.util.List<Memo.Stat> expTop=Memo.suggest(memoEntries,"",-1,5,nowTs);
+   if(expTop.size()!=2||!"KFC".equals(expTop.get(0).label)||expTop.get(0).count!=3||!"餐饮·晚餐".equals(expTop.get(0).topCategory))
+     throw new AssertionError("Memo.suggest exp ranking failed");
+   if(!"餐饮·午餐".equals(Memo.learnedCategory(memoEntries,"楼下老王面馆",-1)))
+     throw new AssertionError("Memo.learnedCategory failed");
+   if(!Memo.learnedCategory(memoEntries,"月薪到账",-1).isEmpty()||!"工资".equals(Memo.learnedCategory(memoEntries,"月薪到账",1)))
+     throw new AssertionError("Memo sign isolation failed");
+   java.util.List<Memo.Stat> qMatch=Memo.suggest(memoEntries,"楼下",-1,5,nowTs);
+   if(qMatch.size()!=1||!"楼下老王面馆".equals(qMatch.get(0).label)||qMatch.get(0).avgCents()!=2300)
+     throw new AssertionError("Memo prefix match failed");
+   n+=5;
    System.out.println(n+" cases passed");
  }
 }

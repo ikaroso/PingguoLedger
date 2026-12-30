@@ -161,4 +161,22 @@ class Book extends SQLiteOpenHelper {
    }
    return rows.toString();
  }
+ java.util.List<Memo.Entry> recentMemos(){
+   java.util.List<Memo.Entry> list=new java.util.ArrayList<>();
+   try(Cursor c=getReadableDatabase().rawQuery(
+       "SELECT note,category,cents,stamp FROM bills WHERE note IS NOT NULL AND note!='' ORDER BY stamp DESC,id DESC LIMIT 2000",null)){
+     while(c.moveToNext())list.add(new Memo.Entry(c.getString(0),c.getString(1),c.getLong(2),c.getLong(3)));
+   }
+   return list;
+ }
+ String memoSuggest(String query,int sign,int limit){
+   JSONArray arr=new JSONArray();
+   for(Memo.Stat st:Memo.suggest(recentMemos(),query,sign,Math.max(1,Math.min(20,limit)),System.currentTimeMillis())){
+     arr.put(new JSONArray().put(st.label).put(st.topCategory).put(st.count).put(st.avgCents()).put(st.totalCents).put(st.lastStamp));
+   }
+   return arr.toString();
+ }
+ String memoCategory(String memo,int sign){
+   return Memo.learnedCategory(recentMemos(),memo,sign);
+ }
 }

@@ -10,7 +10,8 @@ with sync_playwright() as driver:
       inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['1.8.3',32,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['1.9.0',33,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
       review:()=>true,delay:()=>200,timeout:()=>0,
@@ -149,7 +150,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','1.8.3','Build 32','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','1.9.0','Build 33','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -211,7 +212,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v1.8.3' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v1.9.0' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -351,6 +352,73 @@ with sync_playwright() as driver:
     page.set_viewport_size(dict(width=320,height=680))
     page.click('#sv2')
     assert page.evaluate('document.body.scrollWidth<=320')
+    # Test Experimental Analytics Lab (实验性统计功能) + Memo Autocomplete & Learning
+    page.emulate_media(color_scheme='light')
+    page.set_viewport_size(dict(width=390,height=844))
+    page.evaluate("""()=>{
+      const labSample=[
+        [201,1500000,'工资','月薪到账','手动',new Date(2026,11,1,10,0).getTime()],
+        [202,-300000,'居家','房租','微信',new Date(2026,11,2,9,0).getTime()],
+        [203,-300000,'居家','房租','微信',new Date(2026,10,2,9,0).getTime()],
+        [204,-300000,'居家','房租','微信',new Date(2026,9,2,9,0).getTime()],
+        [205,-1800,'餐饮·饮品甜点','瑞幸咖啡','支付宝',new Date(2026,11,3,9,15).getTime()],
+        [206,-1900,'餐饮·饮品甜点','瑞幸咖啡','支付宝',new Date(2026,11,8,9,20).getTime()],
+        [207,-2100,'餐饮·饮品甜点','瑞幸咖啡','微信',new Date(2026,11,14,14,10).getTime()],
+        [208,-4800,'餐饮·晚餐','楼下老王面馆','微信',new Date(2026,11,12,19,30).getTime()],
+        [209,-4600,'餐饮·晚餐','楼下老王面馆','微信',new Date(2026,11,20,19,10).getTime()],
+        [210,-128000,'购物','山姆会员店采购','支付宝',new Date(2026,11,19,16,0).getTime()],
+        [211,-8500,'娱乐','周末电影','微信',new Date(2026,11,19,20,30).getTime()],
+        [212,-2400,'餐饮·午餐','楼下老王面馆','微信',new Date(2026,10,15,12,30).getTime()],
+        [213,-26000,'购物','日用品','支付宝',new Date(2026,10,10,15,0).getTime()],
+        [214,-22000,'购物','秋装外套','支付宝',new Date(2026,9,12,15,0).getTime()]
+      ]
+      Ledger.budget=()=>500000
+      Ledger.rows=(s,e)=>JSON.stringify(labSample.filter(x=>x[5]>=s&&x[5]<e))
+      month=new Date(2026,11,1);go(1);setStatsView(3)
+    }""")
+    page.wait_for_selector('.labBanner')
+    lab_text=page.inner_text('main')
+    for expected in ('实验性统计功能','预算燃尽与月底预测','近 6 个月趋势与环比','桑基流向图','大额 Top 5 与二八占比','拿铁因子','消费习惯与生活结构','恩格尔系数','常去商户 / 备注聚合榜','固定开支雷达与异常体检','房租','离线账单总结海报'):
+        assert expected in lab_text, expected
+    page.screenshot(path='out/lab-top.png')
+    # Interactive Sankey click
+    page.locator('.skFlow').first.click()
+    assert '占 ' in page.inner_text('#sankeyInfo')
+    # Interactive Merchant drill-down & click-to-edit
+    page.locator('.labCard:has-text("常去商户") .heatBill:has-text("瑞幸咖啡")').click()
+    assert '「瑞幸咖啡」明细' in page.inner_text('main')
+    page.locator('.labCard:has-text("常去商户") .heatDetail .heatBill').first.click()
+    page.wait_for_selector('#value')
+    assert page.input_value('#note')=='瑞幸咖啡'
+    page.evaluate('back()')
+    # Poster mask toggle & PNG export
+    page.locator('#posterCanvas').scroll_into_view_if_needed()
+    page.wait_for_timeout(150)
+    page.screenshot(path='out/lab-poster.png')
+    page.click('#posterMaskBtn')
+    assert '已脱敏' in page.inner_text('#posterMaskBtn')
+    page.click('#savePosterBtn')
+    assert page.evaluate('window.exportedPng && window.exportedPng.len > 1000')
+    # Narrow 320px & dark mode check for Experimental Lab
+    page.set_viewport_size(dict(width=320,height=680))
+    assert page.evaluate('document.body.scrollWidth<=320')
+    page.emulate_media(color_scheme='dark')
+    page.set_viewport_size(dict(width=390,height=844))
+    page.evaluate('window.scrollTo(0,0)')
+    page.wait_for_timeout(150)
+    page.screenshot(path='out/lab-dark.png')
+    # Test Memo Autocomplete Chips & Learned Historical Category in Add Bill Sheet
+    page.emulate_media(color_scheme='light')
+    page.click('.add')
+    page.wait_for_selector('#memoChips')
+    assert '瑞幸咖啡' in page.inner_text('#memoChips')
+    page.fill('#note','楼下')
+    assert '楼下老王面馆' in page.inner_text('#memoChips')
+    page.locator('.memoChip',has_text='楼下老王面馆').click()
+    assert page.input_value('#note')=='楼下老王面馆'
+    assert '历史习惯 · 餐饮·晚餐' in page.inner_text('#suggestion')
+    page.screenshot(path='out/memo-chips.png')
+    page.evaluate('back()')
     assert page.evaluate('window.haptics>0')
     assert not errors, errors
     print('UI tests passed')
