@@ -18,9 +18,9 @@ public class Home extends Activity implements SensorEventListener {
  private long pendingReviewId;
  private SensorManager sensors;
  private Sensor tiltSensor;
- private float gx,gy,lastGx,lastGy;
+ private float gx,gy,gz,lastGx,lastGy;
  private long lastTiltMs;
- private boolean usingAccel;
+ private boolean gravityInit;
  private void captureIntent(Intent intent){
    if(intent==null)return;
    long id=intent.getLongExtra("review_id",0);
@@ -38,6 +38,7 @@ public class Home extends Activity implements SensorEventListener {
    web.setBackgroundColor(dark?0xff0f1714:0xfff4f6f1);
    WebSettings s=web.getSettings();
    s.setJavaScriptEnabled(true);
+   s.setDomStorageEnabled(true);
    s.setBlockNetworkLoads(true);
    s.setAllowFileAccess(false);
    s.setAllowContentAccess(false);
@@ -48,25 +49,24 @@ public class Home extends Activity implements SensorEventListener {
    web.addJavascriptInterface(new Bridge(),"Ledger");
    setContentView(web);
    sensors=getSystemService(SensorManager.class);
-   if(sensors!=null){
-     tiltSensor=sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
-     if(tiltSensor==null){tiltSensor=sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);usingAccel=true;}
-   }
+   if(sensors!=null)tiltSensor=sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
    web.loadUrl("file:///android_asset/index.html");
  }
  public void onAccuracyChanged(Sensor s,int accuracy){}
  public void onSensorChanged(SensorEvent e){
-   if(web==null||isDestroyed())return;
+   if(web==null||isDestroyed()||isFinishing())return;
    float rx=e.values[0],ry=e.values[1],rz=e.values[2];
-   float mag=(float)Math.sqrt(rx*rx+ry*ry+rz*rz);
-   float shake=Math.max(0f,mag-13.2f);
-   if(usingAccel){
-     gx=gx*0.8f+rx*0.2f;gy=gy*0.8f+ry*0.2f;
+   float shake=0f;
+   if(!gravityInit){
+     gx=rx;gy=ry;gz=rz;gravityInit=true;
    }else{
-     gx=rx;gy=ry;
+     gx=gx*0.82f+rx*0.18f;gy=gy*0.82f+ry*0.18f;gz=gz*0.82f+rz*0.18f;
+     float lx=rx-gx,ly=ry-gy,lz=rz-gz;
+     float lin=(float)Math.sqrt(lx*lx+ly*ly+lz*lz);
+     shake=Math.max(0f,lin-3.6f);
    }
    long now=android.os.SystemClock.elapsedRealtime();
-   if(now-lastTiltMs<33&&shake<2.2f)return;
+   if(now-lastTiltMs<33&&shake<2.8f)return;
    if(shake<0.4f&&Math.abs(gx-lastGx)+Math.abs(gy-lastGy)<0.07f&&now-lastTiltMs<260)return;
    lastTiltMs=now;lastGx=gx;lastGy=gy;
    String js=String.format(java.util.Locale.US,"window.onTilt&&onTilt(%.2f,%.2f,%.2f)",gx,gy,shake);
@@ -98,6 +98,7 @@ public class Home extends Activity implements SensorEventListener {
  }
  protected void onPause(){
    if(sensors!=null)sensors.unregisterListener(this);
+   gravityInit=false;
    Prompt.pause(this);super.onPause();
  }
  public void onBackPressed(){web.evaluateJavascript("window.back && back()",r->{if(!"true".equals(r))moveTaskToBack(true);});}
@@ -172,7 +173,7 @@ public class Home extends Activity implements SensorEventListener {
    super.onRequestPermissionsResult(code,perms,res);
    if(code==125)web.evaluateJavascript("window.refresh && refresh()",null);
  }
- protected void onDestroy(){stopSound();web.destroy();super.onDestroy();}
+ protected void onDestroy(){if(sensors!=null)sensors.unregisterListener(this);stopSound();web.destroy();super.onDestroy();}
  public class Bridge {
    @SuppressWarnings("deprecation")
    @JavascriptInterface public String appInfo(){
@@ -205,6 +206,17 @@ public class Home extends Activity implements SensorEventListener {
      }
    });}
    @JavascriptInterface public void haptic(int style){runOnUiThread(()->vibrate(style));}
+   private boolean allowedPref(String key){
+     return "fx_card".equals(key)||"fx_haptic".equals(key)||"fx_sky".equals(key);
+   }
+   @JavascriptInterface public String getPref(String key,String def){
+     if(!allowedPref(key))return def==null?"":def;
+     return getSharedPreferences("options",0).getString(key,def==null?"":def);
+   }
+   @JavascriptInterface public void setPref(String key,String val){
+     if(!allowedPref(key)||val==null||val.length()>16)return;
+     getSharedPreferences("options",0).edit().putString(key,val).apply();
+   }
    @JavascriptInterface public int totalBills(){return book.countBills();}
    @JavascriptInterface public void exportCsv(){runOnUiThread(()->{
      String stamp=Csv.format("yyyyMMdd_HHmmss").format(new java.util.Date());

@@ -47,7 +47,9 @@ final class Prompt {
      android.content.res.ColorStateList.valueOf(color),content,round(0xffffffff,radius));
  }
  private static void select(Spinner spinner,String category){
-   for(int i=0;i<spinner.getCount();i++)if(category.equals(spinner.getItemAtPosition(i)))spinner.setSelection(i);
+   if(category==null)return;
+   String target=category.split("·")[0];
+   for(int i=0;i<spinner.getCount();i++)if(target.equals(spinner.getItemAtPosition(i)))spinner.setSelection(i);
  }
  static void updated(long id){
    main.post(()->{
@@ -177,7 +179,7 @@ final class Prompt {
      Notification pub=new Notification.Builder(app,CHANNEL_ID)
        .setSmallIcon(icon).setColor(0xff135e4d)
        .setContentTitle("苹果小账本").setContentText("有 1 笔付款待确认").build();
-     String title=item.cents>0?"待确认支出 · ¥ "+amount(item.cents):item.source+" · 金额待补充";
+     String title=item.cents>0?"待确认支出 · ¥ "+displayAmount(item.cents):item.source+" · 金额待补充";
      String body=item.source+(item.category.isEmpty()?"":" · "+item.category)+"，点击立即确认记账";
      Notification n=new Notification.Builder(app,CHANNEL_ID)
        .setSmallIcon(icon).setColor(0xff135e4d)
@@ -355,6 +357,7 @@ final class Prompt {
    boolean[] manualCat={false};
    boolean[] touchedCat={false};
    Runnable updateHint=()->{
+     hint.setTextColor(green);
      String memo=note.getText().toString().trim();
      if(memo.isEmpty()){hint.setText("");return;}
      String guess=Smart.classify(memo,when.get(Calendar.HOUR_OF_DAY),false);
@@ -407,8 +410,12 @@ final class Prompt {
            cancelNotice(item.id);
          }else{
            boolean sent=notifyFallback(item);
-           Diagnostics.popup(origin,sent?"系统关闭了未显示的小窗，已发通知并重试":"系统关闭了未显示的小窗，稍后重试");
-           scheduleRetry(retryTarget,retry,false);
+           if(retry<RETRY_MS.length){
+             Diagnostics.popup(origin,sent?"系统关闭了未显示的小窗，已发通知并重试":"系统关闭了未显示的小窗，稍后重试");
+             scheduleRetry(retryTarget,retry,false);
+           }else{
+             Diagnostics.popup(origin,sent?"系统关闭了未显示的小窗，已发通知提醒（也可回首页处理）":"系统关闭了未显示的小窗，请在首页处理");
+           }
            return;
          }
        }
@@ -502,7 +509,7 @@ final class Prompt {
    });
  }
  static void success(String title,long cents,String category,String note){
-   String msg=title+"  −¥"+amount(cents)+"\n"+(note.trim().isEmpty()?category:note.trim());
+   String msg=title+"  −¥"+displayAmount(cents)+"\n"+(note.trim().isEmpty()?category:note.trim());
    main.post(()->{
      if(app!=null&&!app.getSystemService(KeyguardManager.class).isDeviceLocked())
        Toast.makeText(app,msg,Toast.LENGTH_LONG).show();

@@ -6,10 +6,11 @@ with sync_playwright() as driver:
     page = browser.new_page(viewport=dict(width=390, height=844), is_mobile=True, has_touch=True)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.add_init_script("""let data=[],seq=0; window.Ledger={
+    page.add_init_script("""let data=[],seq=0,prefs={}; window.Ledger={
       inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
-      appInfo:()=>JSON.stringify(['1.8.1',30,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
+      appInfo:()=>JSON.stringify(['1.8.2',31,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
       review:()=>true,delay:()=>200,timeout:()=>0,
@@ -124,8 +125,18 @@ with sync_playwright() as driver:
     assert page.is_visible('#review.active')
     page.click('#toggleCardFx')
     assert '已关闭' in page.inner_text('#toggleCardFx')
+    assert page.evaluate("Ledger.getPref('fx_card','1')")=='0'
     page.click('#toggleCardFx')
     assert '已开启' in page.inner_text('#toggleCardFx')
+    assert page.evaluate("Ledger.getPref('fx_card','1')")=='1'
+    page.click('.skyChip[data-sky-opt="evening"]')
+    assert page.evaluate("Ledger.getPref('fx_sky','auto')")=='evening'
+    page.click('.skyChip[data-sky-opt="auto"]')
+    assert page.evaluate("Ledger.getPref('fx_sky','auto')")=='auto'
+    page.click('#toggleHaptic')
+    assert '已关闭' in page.inner_text('#toggleHaptic')
+    page.click('#toggleHaptic')
+    assert '已开启' in page.inner_text('#toggleHaptic')
     page.locator('#exportBox').scroll_into_view_if_needed()
     page.click('#exportCsv')
     assert page.evaluate('window.exported')==1
@@ -138,7 +149,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','1.8.1','Build 30','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','1.8.2','Build 31','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -200,7 +211,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v1.8.1' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v1.8.2' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -275,14 +286,19 @@ with sync_playwright() as driver:
     page.evaluate('onTilt(3.2, 4.5, 0)')
     page.wait_for_timeout(160)
     assert 'perspective' in (page.get_attribute('.card','style') or '')
-    # Verify all 6 time-of-day hero scenes render cleanly
+    # Verify all 6 time-of-day hero scenes & hour mapping render cleanly while tilted
+    assert page.evaluate('[0,5,6,10,11,13,14,16,17,19,20,23].map(h=>currentSkyKey(h))')==['dawn','dawn','morning','morning','noon','noon','afternoon','afternoon','evening','evening','night','night']
     for sky_k in ('dawn','morning','noon','afternoon','evening','night'):
         page.evaluate(f"setSkyMode('{sky_k}')")
+        page.evaluate('onTilt(3.2, 4.5, 0)')
+        page.wait_for_timeout(80)
         assert page.get_attribute('.art','data-sky')==sky_k
         page.locator('.card').screenshot(path=f'out/sky-{sky_k}.png')
     page.evaluate("setSkyMode('auto')")
     page.click('#sv1')
     page.wait_for_selector('#jarCanvas')
+    page.evaluate('onTilt(2.5, 6.2, 5.5)')
+    assert page.evaluate('jarState.sparks.length>0')
     page.click('#jarShake')
     page.wait_for_timeout(520)
     page.screenshot(path='out/stats-jar.png')
@@ -293,6 +309,19 @@ with sync_playwright() as driver:
     page.wait_for_selector('.clockSvg')
     assert page.locator('.heatCell').count()>=365
     assert page.locator('.clockSvg line').count()==24
+    # Regression: clicking a bill from another month (Nov 20) in year heatmap must populate edit sheet!
+    page.click('.heatCell[data-day="2026-11-20"]')
+    assert '豆浆油条' in page.inner_text('#heatDetail')
+    page.click('.heatBill')
+    page.wait_for_selector('#value')
+    assert page.input_value('#value')=='18.00' and page.input_value('#note')=='豆浆油条'
+    page.evaluate('back()')
+    # Regression: switching to an empty past year (2025) must select 2025-01-01, not today's 2026 date!
+    page.evaluate('month=new Date(2025,5,1);refresh()')
+    assert page.evaluate('yearCache.selected')=='2025-01-01'
+    assert page.locator('.heatCell.sel[data-day="2025-01-01"]').count()==1
+    assert '1月1日' in page.inner_text('#heatDetail')
+    page.evaluate('month=new Date(2026,11,1);refresh()')
     page.wait_for_timeout(200)
     page.screenshot(path='out/stats-insights.png')
     page.locator('.clockCard').scroll_into_view_if_needed()

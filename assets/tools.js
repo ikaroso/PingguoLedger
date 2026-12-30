@@ -112,7 +112,7 @@ function renderSelfCheck(events){
  for(const e of recent){
    if(e[2]!=='确认窗')continue
    if(/已获得焦点|已在应用内打开/.test(e[3]))break
-   if(/未获焦点|暂屏蔽|后台弹出|系统关闭|小窗不可用|后台弹窗失败/.test(e[3])){blocked=e;break}
+   if(/未获焦点|暂屏蔽|后台弹出|系统关闭|小窗不可用|后台弹窗失败|打开受阻|未能打开/.test(e[3])){blocked=e;break}
  }
  if(blocked)add('err','近期弹窗异常','检测到拦截','最近记录：'+blocked[3]+'。常见原因为支付页保护或未开「后台弹出界面」。','查后台弹出',5)
  if(!raw.review&&!raw.prompts)add('warn','入账与弹窗设置','弹窗已关','当前为自动入账且已关闭补记弹窗，如需每笔弹窗请在设置切回「逐笔确认」。')

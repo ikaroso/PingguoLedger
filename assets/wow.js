@@ -1,17 +1,28 @@
 // Offline visual delights: 6-period dynamic mountain sky, 3D parallax card, haptics,
 // studio glass coin jar with minted metallic coins, year heatmap & 24h clock ring
 let statsView=0
+const fxMem={}
 const reducedMotion=()=>window.matchMedia&&window.matchMedia('(prefers-reduced-motion:reduce)').matches
-function fxCardOn(){try{return localStorage.getItem('fx_card')!=='0'}catch(e){return true}}
-function fxHapticOn(){try{return localStorage.getItem('fx_haptic')!=='0'}catch(e){return true}}
-function skyMode(){try{return localStorage.getItem('fx_sky')||'auto'}catch(e){return 'auto'}}
+function prefGet(k,def){
+ try{if(window.Ledger&&Ledger.getPref)return Ledger.getPref(k,def)}catch(e){}
+ try{const v=localStorage.getItem(k);if(v!==null)return v}catch(e){}
+ return k in fxMem?fxMem[k]:def
+}
+function prefSet(k,v){
+ fxMem[k]=v
+ try{if(window.Ledger&&Ledger.setPref)Ledger.setPref(k,v)}catch(e){}
+ try{localStorage.setItem(k,v)}catch(e){}
+}
+function fxCardOn(){return prefGet('fx_card','1')!=='0'}
+function fxHapticOn(){return prefGet('fx_haptic','1')!=='0'}
+function skyMode(){return prefGet('fx_sky','auto')||'auto'}
 function haptic(style=0){
  if(!fxHapticOn())return
  try{if(window.Ledger&&Ledger.haptic)Ledger.haptic(style)}catch(e){}
 }
 function toggleFx(key){
  const next=key==='fx_card'?!fxCardOn():!fxHapticOn()
- try{localStorage.setItem(key,next?'1':'0')}catch(e){}
+ prefSet(key,next?'1':'0')
  if(key==='fx_card'&&!next)resetCardFx()
  haptic(key==='fx_haptic'&&next?1:0)
  refresh()
@@ -27,7 +38,7 @@ const SKY_LIST=[
  ['night','晚上']
 ]
 function setSkyMode(mode){
- try{localStorage.setItem('fx_sky',mode)}catch(e){}
+ prefSet('fx_sky',mode)
  haptic(0)
  refresh()
  const label=(SKY_LIST.find(x=>x[0]===mode)||['','跟随时间'])[1]
@@ -37,8 +48,8 @@ function currentSkyKey(hourOverride){
  const mode=skyMode()
  if(mode!=='auto'&&hourOverride===undefined)return mode
  const h=hourOverride!==undefined?hourOverride:new Date().getHours()
- if(h<5)return 'dawn'
- if(h<9)return 'morning'
+ if(h<6)return 'dawn'
+ if(h<11)return 'morning'
  if(h<14)return 'noon'
  if(h<17)return 'afternoon'
  if(h<20)return 'evening'
@@ -50,8 +61,7 @@ const SKY_THEMES={
    sky:['#091724','#133044','#1e485c'],
    hills:['#2b576d','#1e4356','#153141','#0b1e2a'],
    stars:[[44,34,1.3],[92,22,1.0],[146,38,1.2],[196,24,1.5],[222,48,1.0],[314,32,1.3],[332,62,1.0],[168,66,0.9]],
-   celestial:'<circle cx="262" cy="46" r="36" fill="#cfe6ff" opacity=".14"/><circle cx="262" cy="46" r="19" fill="#f2f7ff" mask="url(#moonD)"/>',
-   mask:'<mask id="moonD"><rect x="-30" y="-30" width="400" height="280" fill="#fff"/><circle cx="271" cy="41" r="16" fill="#000"/></mask>',
+   celestial:'<circle cx="262" cy="46" r="36" fill="#cfe6ff" opacity=".14"/><path fill="#f2f7ff" d="M263.2 27.0A19 19 0 1 0 278.7 55.0A16 16 0 0 1 263.2 27.0Z"/>',
    birds:'',lights:''
  },
  morning:{
@@ -99,8 +109,7 @@ const SKY_THEMES={
    sky:['#0b2025','#13343a','#1c494d'],
    hills:['#315f5e','#214849','#163538','#0d2326'],
    stars:[[48,30,1.2],[106,24,1.0],[162,40,1.3],[212,26,1.1],[320,38,1.2],[302,68,0.9]],
-   celestial:'<circle cx="268" cy="46" r="34" fill="#e6f7ec" opacity=".14"/><circle cx="268" cy="46" r="19" fill="#f5fce8" mask="url(#moonN)"/>',
-   mask:'<mask id="moonN"><rect x="-30" y="-30" width="400" height="280" fill="#fff"/><circle cx="277" cy="42" r="15.5" fill="#000"/></mask>',
+   celestial:'<circle cx="268" cy="46" r="34" fill="#e6f7ec" opacity=".14"/><path fill="#f5fce8" d="M269.2 27.0A19 19 0 1 0 284.7 55.0A16 16 0 0 1 269.2 27.0Z"/>',
    birds:'',
    lights:'<circle cx="290" cy="158" r="2.3" fill="#ffd97d" opacity=".92"/><circle cx="299" cy="162" r="1.7" fill="#ffe6a3" opacity=".8"/><circle cx="318" cy="152" r="2.0" fill="#ffd97d" opacity=".85"/>'
  }
@@ -112,7 +121,6 @@ function heroScene(hourOverride){
  const svg='<svg class="art" data-sky="'+key+'" viewBox="-16 -12 372 244" preserveAspectRatio="xMaxYMax slice"><defs>'+
    '<linearGradient id="skyG" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="'+t.sky[0]+'"/><stop offset="56%" stop-color="'+t.sky[1]+'"/><stop offset="100%" stop-color="'+t.sky[2]+'"/></linearGradient>'+
    '<linearGradient id="readG" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#04100e" stop-opacity=".30"/><stop offset="62%" stop-color="#04100e" stop-opacity="0"/></linearGradient>'+
-   (t.mask||'')+
    '</defs><path fill="url(#skyG)" d="M-24 -20H364V240H-24Z"/>'+
    '<g class="pLayer" data-d="0.24">'+starSvg+'</g>'+
    '<g class="pLayer" data-d="0.38">'+t.celestial+t.birds+'</g>'+
@@ -127,7 +135,7 @@ function fxOptions(){
  const c=fxCardOn(),h=fxHapticOn(),mode=skyMode()
  return '<section class="box groupCard">'+
    '<button class="settingRow" id="toggleCardFx" onclick="toggleFx(\'fx_card\')"><i class="ic sm" style="--ic-bg:#135e4d22;--ic-fg:#135e4d">'+icon('星光')+'</i><span class="settingText"><h3>首页月卡 3D 视差流光</h3><small>倾斜手机时山峦太阳呈景深视差与柔光流转</small></span><span class="pill '+(c?'ok':'neutral')+'">'+(c?'已开启':'已关闭')+'</span></button>'+
-   '<div class="skyRow"><div class="row"><span class="catTitle"><i class="ic sm" style="--ic-bg:#e58d5822;--ic-fg:#d9783e">'+icon('天色')+'</i><span class="settingText"><h3>首页月卡时段天色</h3><small>默认随时间在凌晨、早、中、下、傍晚、夜间自动变换</small></span></span></div>'+
+   '<div class="skyRow"><div class="skyHead"><i class="ic sm" style="--ic-bg:#e58d5822;--ic-fg:#d9783e">'+icon('天色')+'</i><span class="settingText"><h3>首页月卡时段天色</h3><small>默认随时间在凌晨、早、中、下、傍晚、夜间自动变换</small></span></div>'+
    '<div class="skyChips">'+SKY_LIST.map(([k,n])=>'<button class="skyChip'+(mode===k?' active':'')+'" data-sky-opt="'+k+'" onclick="setSkyMode(\''+k+'\')">'+n+'</button>').join('')+'</div></div>'+
    '<button class="settingRow" id="toggleHaptic" onclick="toggleFx(\'fx_haptic\')"><i class="ic sm" style="--ic-bg:#8b6fc722;--ic-fg:#8b6fc7">'+icon('触感')+'</i><span class="settingText"><h3>微震动触感反馈</h3><small>切换页面、保存账单与晃动金币罐时轻微触感</small></span><span class="pill '+(h?'ok':'neutral')+'">'+(h?'已开启':'已关闭')+'</span></button>'+
    '</section>'
@@ -263,14 +271,15 @@ function makeCoinSprite(r,color,parent,amt,dpr){
  g.textAlign='center';g.textBaseline='middle'
  g.shadowColor='rgba(10,20,16,0.42)';g.shadowBlur=1.6;g.shadowOffsetY=1
  g.fillStyle='#fffdf7'
+ const maxTextW=ir*1.72
  if(r>=23){
    g.font='600 '+Math.max(9,Math.round(r*0.29))+'px -apple-system,sans-serif'
-   g.globalAlpha=0.92;g.fillText(parent.slice(0,2),ox,oy-r*0.22)
+   g.globalAlpha=0.92;g.fillText(parent.slice(0,2),ox,oy-r*0.22,maxTextW)
    g.globalAlpha=1;g.font='700 '+Math.max(10,Math.round(r*0.34))+'px -apple-system,sans-serif'
-   g.fillText(amt,ox,oy+r*0.22)
+   g.fillText(amt,ox,oy+r*0.22,maxTextW)
  }else{
    g.font='700 '+Math.max(9,Math.round(r*0.41))+'px -apple-system,sans-serif'
-   g.fillText(amt,ox,oy+0.5)
+   g.fillText(amt,ox,oy+0.5,maxTextW)
  }
  return {canvas:c,half:r+pad}
 }
@@ -309,7 +318,7 @@ function mountJar(monthRows){
  canvas.style.width=w+'px';canvas.style.height=h+'px'
  const ctx=canvas.getContext('2d')
  const jarW=Math.min(w-26,304),l=Math.round((w-jarW)/2),r=l+jarW
- const geom={l,r,top:44,shoulder:66,bot:h-26,cr:34,inL:l+9,inR:r-9,inTop:60,inBot:h-35}
+ const geom={l,r,top:44,shoulder:66,bot:h-26,cr:34,inL:l+9,inR:r-9,inTop:72,inBot:h-35}
  const list=expenses.slice(0,48)
  if(expenses.length>48){
    const restSum=expenses.slice(48).reduce((s,row)=>s+row[1],0)
@@ -358,7 +367,7 @@ function mountJar(monthRows){
    const px=e.clientX-rect.left,py=e.clientY-rect.top
    const hit=pickCoin(px,py)
    if(!hit)return
-   canvas.setPointerCapture(e.pointerId)
+   try{canvas.setPointerCapture(e.pointerId)}catch(err){}
    state.drag={coin:hit,id:e.pointerId,sx:px,sy:py,lx:px,ly:py,vx:0,vy:0,t:Date.now(),moved:0}
    hit.vx=0;hit.vy=0
  }
@@ -424,10 +433,16 @@ function mountJar(monthRows){
          }
        }
      }
-     // Keep coins inside curved glass jar walls & bottom corners
+     // Keep coins inside curved glass jar walls, shoulder taper & bottom corners
      for(const b of coins){
-       if(b.x<geom.inL+b.r){b.x=geom.inL+b.r;if(b.vx<0)b.vx*=-0.4}
-       if(b.x>geom.inR-b.r){b.x=geom.inR-b.r;if(b.vx>0)b.vx*=-0.4}
+       let minX=geom.inL+b.r,maxX=geom.inR-b.r
+       const neckZone=geom.shoulder+18
+       if(b.y<neckZone){
+         const taper=clamp((neckZone-b.y)/28,0,1)*20
+         if(minX+taper<maxX-taper){minX+=taper;maxX-=taper}
+       }
+       if(b.x<minX){b.x=minX;if(b.vx<0)b.vx*=-0.4}
+       if(b.x>maxX){b.x=maxX;if(b.vx>0)b.vx*=-0.4}
        if(b.y<geom.inTop+b.r){b.y=geom.inTop+b.r;if(b.vy<0)b.vy*=-0.38}
        if(b.y>geom.inBot-b.r){
          b.y=geom.inBot-b.r
@@ -435,9 +450,9 @@ function mountJar(monthRows){
          b.vx*=0.955;b.vrot=b.vx/b.r*0.26
        }
        // Soft curved bottom-corner confinement matching jar corner radius
-       const cornerR=geom.cr-8
+       const cornerR=geom.cr-9
        const cLx=geom.inL+cornerR,cRx=geom.inR-cornerR,cY=geom.inBot-cornerR
-       if(b.y>cY&&(b.x<cLx||b.x>cRx)){
+       if(b.r<cornerR&&b.y>cY&&(b.x<cLx||b.x>cRx)){
          const cx=b.x<cLx?cLx:cRx,dx=b.x-cx,dy=b.y-cY,lim=Math.max(1,cornerR-b.r)
          const d=Math.hypot(dx,dy)
          if(d>lim){
@@ -648,21 +663,22 @@ function yearInsightsPanel(){
  const t1=q(0.25),t2=q(0.55),t3=q(0.82)
  const level=v=>!v?0:v<=t1?1:v<=t2?2:v<=t3?3:4
 
+ const defaultDay=peakKey||(year===now.getFullYear()?day(now):year+'-01-01')
  const jan1=new Date(year,0,1),startPad=(jan1.getDay()+6)%7
  const cells=[]
  for(let i=0;i<startPad;i++)cells.push('<span class="heatPad"></span>')
  const monthCols=[]
- let lastM=-1
- for(let d=new Date(year,0,1);d.getFullYear()===year;d.setDate(d.getDate()+1)){
+ let lastM=-1,dayIdx=0
+ for(let d=new Date(year,0,1);d.getFullYear()===year;d.setDate(d.getDate()+1),dayIdx++){
    const k=day(d),entry=dayMap.get(k),lv=level(entry?entry.out:0)
-   const col=Math.floor((startPad+Math.round((d-jan1)/86400000))/7)
+   const col=Math.floor((startPad+dayIdx)/7)
    if(d.getMonth()!==lastM){lastM=d.getMonth();monthCols.push([col,(lastM+1)+'月'])}
-   const sel=k===peakKey?' sel':''
+   const sel=k===defaultDay?' sel':''
    cells.push('<button class="heatCell lv'+lv+sel+'" data-day="'+k+'" title="'+k+' ¥ '+fmtMoney(entry?entry.out:0)+'" onclick="selectHeatDay(\''+k+'\')"></button>')
  }
  const totalCols=Math.ceil(cells.length/7)
  const monthBar=monthCols.map(([col,name])=>'<span style="grid-column:'+(col+1)+'">'+name+'</span>').join('')
- yearCache={year,dayMap,allRows,selected:peakKey||day(now)}
+ yearCache={year,dayMap,allRows,selected:defaultDay}
 
  const maxH=Math.max(1,...hourSum)
  let peakH=0
