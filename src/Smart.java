@@ -143,6 +143,7 @@ final class Smart {
    return match==null?"其他":match;
  }
  static String classify(String raw,int hour,boolean income){
+   if(raw==null)return "其他";
    String s=Normalizer.normalize(raw,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Z}]+","")
        .replaceAll("(?<=[a-z])[._·-](?=[a-z])","")
        .replaceAll("[()（）【】#·,，:：]","");

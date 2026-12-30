@@ -230,11 +230,12 @@ public class Home extends Activity implements SensorEventListener {
    });}
    @JavascriptInterface public String checkWechat(){return Receipts.checkWechat(book);}
    @JavascriptInterface public long budget(String key){
+     if(key==null)return 0;
      android.content.SharedPreferences p=getSharedPreferences("budget",0);
      return p.getLong(key,p.getLong("default",0));
    }
    @JavascriptInterface public void setBudget(String key,long cents,boolean recurring){
-     if(!key.matches("[0-9]{4}-[0-9]{2}")||cents<0||cents>999999999)return;
+     if(key==null||!key.matches("[0-9]{4}-[0-9]{2}")||cents<0||cents>999999999)return;
      android.content.SharedPreferences.Editor p=getSharedPreferences("budget",0).edit();
      if(recurring)p.putLong("default",cents).remove(key);else p.putLong(key,cents);
      p.apply();
@@ -304,9 +305,7 @@ public class Home extends Activity implements SensorEventListener {
    @JavascriptInterface public boolean save(long id,long cents,String cat,String note,long time){
      try{return book.save(id,cents,cat,note,"手动",time);}catch(Exception e){return false;}
    }
-   @JavascriptInterface public boolean remove(long id){
-     return book.getWritableDatabase().delete("bills","id=?",new String[]{""+id})==1;
-   }
+   @JavascriptInterface public boolean remove(long id){return book.remove(id);}
    @JavascriptInterface public boolean enabled(int type){
      if(type==0)return getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(new ComponentName(Home.this,Receipts.class));
      for(AccessibilityServiceInfo info:getSystemService(AccessibilityManager.class).getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK))

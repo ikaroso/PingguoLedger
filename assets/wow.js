@@ -646,12 +646,12 @@ function yearInsightsPanel(){
    entry.out+=spent;entry.items.push(r)
    if(entry.out>peakOut){peakOut=entry.out;peakKey=k}
  }
- const now=new Date(),todayEnd=new Date(now.getFullYear(),now.getMonth(),now.getDate())
- const yearLast=new Date(year,11,31)
+ const now=new Date(),todayEnd=new Date(now.getFullYear(),now.getMonth(),now.getDate(),12,0,0)
+ const yearLast=new Date(year,11,31,12,0,0)
  const capDate=year<now.getFullYear()?yearLast:year>now.getFullYear()?null:todayEnd
  let elapsedDays=0,zeroDays=0,curStreak=0,maxStreak=0
  if(capDate){
-   for(let d=new Date(year,0,1);d<=capDate;d.setDate(d.getDate()+1)){
+   for(let d=new Date(year,0,1,12,0,0);d<=capDate;d.setDate(d.getDate()+1)){
      elapsedDays++
      if(!dayMap.has(day(d))){zeroDays++;if(++curStreak>maxStreak)maxStreak=curStreak}
      else curStreak=0
@@ -660,16 +660,16 @@ function yearInsightsPanel(){
  const spendDays=dayMap.size,avgDay=elapsedDays?Math.round(yearOut/elapsedDays):0
  const vals=[...dayMap.values()].map(v=>v.out).sort((a,b)=>a-b)
  const q=(p)=>vals.length?vals[Math.min(vals.length-1,Math.floor(vals.length*p))]:1
- const t1=q(0.25),t2=q(0.55),t3=q(0.82)
+ const t1=vals.length<4?peakOut*0.25:q(0.25),t2=vals.length<4?peakOut*0.55:q(0.55),t3=vals.length<4?peakOut*0.85:q(0.82)
  const level=v=>!v?0:v<=t1?1:v<=t2?2:v<=t3?3:4
 
  const defaultDay=peakKey||(year===now.getFullYear()?day(now):year+'-01-01')
- const jan1=new Date(year,0,1),startPad=(jan1.getDay()+6)%7
+ const jan1=new Date(year,0,1,12,0,0),startPad=(jan1.getDay()+6)%7
  const cells=[]
  for(let i=0;i<startPad;i++)cells.push('<span class="heatPad"></span>')
  const monthCols=[]
  let lastM=-1,dayIdx=0
- for(let d=new Date(year,0,1);d.getFullYear()===year;d.setDate(d.getDate()+1),dayIdx++){
+ for(let d=new Date(year,0,1,12,0,0);d.getFullYear()===year;d.setDate(d.getDate()+1),dayIdx++){
    const k=day(d),entry=dayMap.get(k),lv=level(entry?entry.out:0)
    const col=Math.floor((startPad+dayIdx)/7)
    if(d.getMonth()!==lastM){lastM=d.getMonth();monthCols.push([col,(lastM+1)+'月'])}
@@ -727,7 +727,10 @@ function yearInsightsPanel(){
 function renderHeatDetail(k){
  if(!k)return '<small>点击上方任意日期格子查看当日支出</small>'
  const entry=yearCache.dayMap.get(k)
- if(!entry||!entry.items.length)return '<div class="row"><b>'+dayHeading(k)+'</b><span class="pill ok">零消费日 ✓</span></div>'
+ if(!entry||!entry.items.length){
+   const future=k>day(new Date())
+   return '<div class="row"><b>'+dayHeading(k)+'</b><span class="pill '+(future?'neutral':'ok')+'">'+(future?'未到该日':'零消费日 ✓')+'</span></div>'
+ }
  return '<div class="row"><b>'+dayHeading(k)+'</b><b>共支出 ¥ '+fmtMoney(entry.out)+'</b></div><div class="heatBills">'+
    entry.items.slice(0,5).map(([id,n,c,note,src,t])=>'<button class="heatBill" onclick="edit('+id+')"><span>'+escapeText(note||c)+' <small>'+time(new Date(t))+' · '+escapeText(src)+'</small></span><b>−¥ '+fmtMoney(n)+'</b></button>').join('')+
    (entry.items.length>5?'<small>另有 '+(entry.items.length-5)+' 笔，可在账本页查看完整明细</small>':'')+'</div>'

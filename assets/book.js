@@ -1,4 +1,5 @@
 const $=id=>document.getElementById(id),pad=x=>String(x).padStart(2,'0'),money=n=>(n/100).toFixed(2)
+const toCents=s=>{const [i,f='']=s.split('.');return Number(i)*100+Number(f.padEnd(2,'0'))}
 const fmtMoney=n=>{const [i,f]=money(Math.abs(n)).split('.');return i.replace(/\B(?=(\d{3})+(?!\d))/g,',')+'.'+f}
 const signedYuan=n=>(n<0?'−':'')+'¥ '+fmtMoney(n)
 const day=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),time=d=>pad(d.getHours())+':'+pad(d.getMinutes())
@@ -12,8 +13,8 @@ function relDay(d){
  return diff===0?'今天':diff===1?'昨天':''
 }
 function dayHeading(k){
- const [y,m,dd]=k.split('-').map(Number),d=new Date(y,m-1,dd),rel=relDay(d)
- return (rel?rel+' · ':'')+m+'月'+dd+'日 周'+weeks[d.getDay()]
+ const [y,m,dd]=k.split('-').map(Number),d=new Date(y,m-1,dd),rel=relDay(d),yr=y!==new Date().getFullYear()?y+'年':''
+ return (rel?rel+' · ':'')+yr+m+'月'+dd+'日 周'+weeks[d.getDay()]
 }
 function shortStamp(ts){
  const d=new Date(ts),rel=relDay(d),now=new Date()
@@ -253,7 +254,7 @@ function save(){
  let val=$('value').value.trim(),t=new Date($('stamp').value)
  if(!/^\d{1,7}(\.\d{1,2})?$/.test(val)||Number(val)<=0){$('err').textContent='请输入大于 0 的金额，最多两位小数';return}
  if(!isFinite(+t)||+t<0||t.getFullYear()<1970||t.getFullYear()>9999){$('err').textContent='请检查日期和时间';return}
- const cents=sign*Math.round(Number(val)*100),memo=autoAmount?quickNote().memo:$('note').value.trim()
+ const cents=sign*toCents(val),memo=autoAmount?quickNote().memo:$('note').value.trim()
  if(Ledger.save(current?current[0]:0,cents,category,memo,+t)){
  month=new Date(t.getFullYear(),t.getMonth(),1);done(current?'修改成功':'记账成功',cents,memo||category)
  }else $('err').textContent='保存失败，请检查存储空间'

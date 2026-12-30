@@ -65,9 +65,7 @@ public class Receipts extends NotificationListenerService {
        if(result.cents<=0)continue;
        if(wanted==stamp&&amount==result.cents){
          if(Prompt.review()){
-           if(book.hasBill(stamp,amount))return "已有相似账单，未重复写入";
-           book.capture("支付宝",result,false,stamp,item.getKey().hashCode());
-           return "已提交核对，请查看待确认列表";
+           return book.recoverToInbox("支付宝",result,stamp,item.getKey().hashCode())?"已提交核对，请查看待确认列表":"已有相似账单，未重复写入";
          }
          return book.recover(stamp,result)?"已补记":"已有相似账单，未重复写入";
        }

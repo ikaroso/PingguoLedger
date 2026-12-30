@@ -10,7 +10,7 @@ with sync_playwright() as driver:
       inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['1.8.2',31,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['1.8.3',32,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
       review:()=>true,delay:()=>200,timeout:()=>0,
@@ -149,7 +149,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','1.8.2','Build 31','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','1.8.3','Build 32','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -211,7 +211,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v1.8.2' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v1.8.3' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -316,12 +316,25 @@ with sync_playwright() as driver:
     page.wait_for_selector('#value')
     assert page.input_value('#value')=='18.00' and page.input_value('#note')=='豆浆油条'
     page.evaluate('back()')
-    # Regression: switching to an empty past year (2025) must select 2025-01-01, not today's 2026 date!
+    # Regression: pure-integer toCents precision
+    assert page.evaluate("[toCents('0.01'),toCents('0.1'),toCents('19.99'),toCents('9999999.99')]")==[1,10,1999,999999999]
+    # Regression: switching to an empty past year (2025) must select 2025-01-01 with year label, not today's 2026 date!
     page.evaluate('month=new Date(2025,5,1);refresh()')
     assert page.evaluate('yearCache.selected')=='2025-01-01'
     assert page.locator('.heatCell.sel[data-day="2025-01-01"]').count()==1
-    assert '1月1日' in page.inner_text('#heatDetail')
-    page.evaluate('month=new Date(2026,11,1);refresh()')
+    assert '2025年1月1日' in page.inner_text('#heatDetail')
+    # Regression: future date must show '未到该日', NOT '零消费日'
+    page.evaluate('month=new Date(2027,0,1);refresh()')
+    assert '未到该日' in page.inner_text('#heatDetail') and '零消费日' not in page.inner_text('#heatDetail')
+    # Regression: single-expense year must highlight that peak day at lv4, not pale lv1
+    page.evaluate("""()=>{
+      const orig=Ledger.rows
+      Ledger.rows=(s,e)=>JSON.stringify([[999,-50000,'购物','单笔测试','微信',new Date(2024,5,15,12,0).getTime()]].filter(x=>x[5]>=s&&x[5]<e))
+      month=new Date(2024,5,1);refresh()
+      window._origRows=orig
+    }""")
+    assert page.locator('.heatCell.lv4[data-day="2024-06-15"]').count()==1
+    page.evaluate('Ledger.rows=window._origRows;month=new Date(2026,11,1);refresh()')
     page.wait_for_timeout(200)
     page.screenshot(path='out/stats-insights.png')
     page.locator('.clockCard').scroll_into_view_if_needed()

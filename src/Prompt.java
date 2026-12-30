@@ -55,7 +55,7 @@ final class Prompt {
    main.post(()->{
      if(dialog!=null&&showing==id){
        Inbox.Item item=Book.of(app).item(id);
-       if(item!=null&&shownValue.length()==0){
+       if(item!=null&&shownValue!=null&&shownCategory!=null&&shownInfo!=null&&shownValue.length()==0){
          shownValue.setText(amount(item.cents));
          if(shownCategory.getSelectedItemPosition()==0)select(shownCategory,item.category);
          shownInfo.setText(info(item,false));

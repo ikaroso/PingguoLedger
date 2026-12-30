@@ -93,7 +93,8 @@ class Rule {
  }
  static long parse(String s,boolean page){return inspect(s,page).cents;}
  static Result inspect(String s,boolean page){
-   if(s.length()>5000)return new Result("内容过长，已跳过");
+   if(s==null||s.length()>5000)return new Result("内容过长，已跳过");
+   s=java.text.Normalizer.normalize(s,java.text.Normalizer.Form.NFKC);
    s=s.replaceAll("(?<=\\d),(?=\\d{3}(?:\\D|$))","").trim();
    if(reject.matcher(s).find())return new Result("包含退款、转账等排除词");
    if(!paid.matcher(s).find()&&!s.matches("(?s)^微信支付\\s+你?向.{1,35}付款.*"))return new Result("缺少付款成功提示");
@@ -103,13 +104,14 @@ class Rule {
    long found=0;
    while(m.find()){
      long amount=new BigDecimal(m.group(1)!=null?m.group(1):m.group(2)).movePointRight(2).longValueExact();
+     if(amount==0)continue;
      if(found!=0 && amount!=found)return new Result("存在多个金额，请手动核对");
      found=amount;
    }
    return found==0?new Result("未找到有效人民币金额"):new Result(found,"识别成功",category(s));
  }
  static Result simulate(int channel,int mode,String amount){
-   if(!amount.matches("[0-9]{1,7}(\\.[0-9]{1,2})?"))return new Result("金额格式有误");
+   if(amount==null||!amount.matches("[0-9]{1,7}(\\.[0-9]{1,2})?"))return new Result("金额格式有误");
    String src=channel==0?"微信":"支付宝";
    if(channel==1&&mode==0)return notification(src,"交易提醒","你有一笔"+amount+"元的支出，点击领3元话费券。确认收货后查看订单。",false);
    if(channel==0&&mode==3)return notification(src,"微信","微信支付发来1条消息",true);

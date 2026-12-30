@@ -139,6 +139,10 @@ public class Check {
    check("支付宝 支付成功 ¥1,280.09",false,128009);
    check("微信支付\n你向早餐店付款9.50元",false,950);
    check("付款成功\n￥\n8.00\n完成",true,800);
+   check("支付成功\n咖啡店\n￥１２．８０\n完成",true,1280);
+   check("支付成功\n¥12.80\n优惠 ¥0.00\n完成",true,1280);
+   check("支付成功\n优惠 ¥0.00\n¥12.80\n完成",true,1280);
+   check("支付成功\n¥0.00\n完成",true,0);
    check("支付成功\n32.6 元\n完成",true,3260);
    check("支付成功\n32.6 元",true,0);
    for(int i=0;i<2;i++){
@@ -155,11 +159,11 @@ public class Check {
    check("待支付 ￥22",false,0);
    check("有人说支付成功\n¥12",true,0);
    check("支付成功 订单号12345678",false,0);
-   if(Rule.channel("other")!=null||!"餐饮".equals(Rule.category("咖啡店")))throw new AssertionError();
+   if(Rule.channel("other")!=null||!"餐饮".equals(Rule.category("咖啡店"))||!"其他".equals(Smart.classify(null,12,false)))throw new AssertionError();
    if(!"".equals(Csv.cell(null))||!"普通".equals(Csv.cell("普通")))throw new AssertionError();
    if(!"\"a,b\"".equals(Csv.cell("a,b"))||!"\"say \"\"hi\"\"\"".equals(Csv.cell("say \"hi\"")))throw new AssertionError();
    if(!"\"line1\nline2\"".equals(Csv.cell("line1\nline2")))throw new AssertionError();
-   if(!"'=SUM(A1)".equals(Csv.text("=SUM(A1)"))||!"'+1".equals(Csv.text("+1"))||!"'-优惠".equals(Csv.text("-优惠"))||!"'@cmd".equals(Csv.text("@cmd")))throw new AssertionError();
+   if(!"'=SUM(A1)".equals(Csv.text("=SUM(A1)"))||!"'+1".equals(Csv.text("+1"))||!"'-优惠".equals(Csv.text("-优惠"))||!"'@cmd".equals(Csv.text("@cmd"))||!"' =1+1".equals(Csv.text(" =1+1"))||!"\"'\n=cmd\"".equals(Csv.text("\n=cmd")))throw new AssertionError();
    try{
      java.io.ByteArrayOutputStream buf=new java.io.ByteArrayOutputStream();
      java.io.Writer out=Csv.utf8(buf);

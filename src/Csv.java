@@ -19,7 +19,9 @@ final class Csv {
  static String text(String value){
    if(value==null||value.isEmpty())return "";
    char first=value.charAt(0);
-   if(first=='='||first=='+'||first=='-'||first=='@'||first=='\t'||first=='\r')value="'"+value;
+   String trimmed=value.trim();
+   char lead=trimmed.isEmpty()?first:trimmed.charAt(0);
+   if(first=='\t'||first=='\r'||first=='\n'||lead=='='||lead=='+'||lead=='-'||lead=='@')value="'"+value;
    return cell(value);
  }
  static String money(long cents){return BigDecimal.valueOf(cents,2).toPlainString();}

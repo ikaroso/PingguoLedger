@@ -8,7 +8,7 @@ function filterRows(text){
 function renderRows(){
  if(!$('results'))return
  const found=query?rows.filter(([,n,c,note,src])=>
-   [c,note,src,money(Math.abs(n)),fmtMoney(n)].some(s=>s.toLowerCase().includes(query))):rows
+   [c,note,src,money(Math.abs(n)),fmtMoney(n)].some(s=>String(s||'').toLowerCase().includes(query))):rows
  $('count').textContent=(query?'匹配 ':'共 ')+found.length+' 笔'
  if(!found.length){
    $('results').innerHTML=query?'<div class="box empty">'+monthLabel()+'没有匹配的记录</div>':emptyBox(monthLabel()+'还没有记录','点下方「记一笔」，记下第一笔收支')
@@ -140,7 +140,10 @@ function checkPending(){
 function recoverBill(stamp,n,button){
  const category=button.parentElement.querySelector('span').textContent
  const result=Ledger.pending(stamp,n)
- if(result!=='已补记'){$('pending').textContent=result;return}
+ if(result!=='已补记'){
+   if(result.startsWith('已提交核对')){refresh();toast(result);return}
+   $('pending').textContent=result;return
+ }
  const d=new Date(stamp)
  month=new Date(d.getFullYear(),d.getMonth(),1)
  done('补记成功',-n,category||'支付宝')
