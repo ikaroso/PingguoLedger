@@ -12,6 +12,8 @@ import java.util.*;
 
 final class Prompt {
  private static final Handler main=new Handler(Looper.getMainLooper());
+ private static final int[] RETRY_MS={1500,2500,4000,6000,10000};
+ private static final String CHANNEL_ID="pending_bill";
  private static Home foreground;
  private static Dialog dialog;
  private static long showing;
@@ -19,6 +21,11 @@ final class Prompt {
  private static EditText shownValue;
  private static Spinner shownCategory;
  private static TextView shownInfo;
+ private static Runnable retryTask;
+ private static long retryKey;
+ private static int retryNext;
+ private static boolean retryTest;
+
  private static SharedPreferences options(){return app.getSharedPreferences("options",0);}
  static boolean review(){return options().getBoolean("review",true);}
  static int delay(){return options().getInt("delayMs",200);}
@@ -26,7 +33,7 @@ final class Prompt {
  static void configure(boolean review,int wait,int close){
    options().edit().putBoolean("review",review).putInt("delayMs",Math.max(0,Math.min(60000,wait)))
      .putInt("timeoutMs",Math.max(0,Math.min(600000,close))).apply();
-   main.post(()->show(false,false));
+   main.post(()->attempt(0,0,false));
  }
  static String amount(long cents){return BigDecimal.valueOf(cents,2).toPlainString();}
  private static void select(Spinner spinner,String category){
@@ -41,6 +48,8 @@ final class Prompt {
          if(shownCategory.getSelectedItemPosition()==0)select(shownCategory,item.category);
          shownInfo.setText(info(item,false));
        }
+     }else if(dialog==null&&app!=null){
+       attempt(-id,0,false);
      }
      refresh();
    });
@@ -74,16 +83,47 @@ final class Prompt {
    }
  }
  static boolean enabled(Context c){return review()||c.getSharedPreferences("options",0).getBoolean("prompt",true);}
- static void resume(Home h){
+ private static void clearRetry(){
+   if(retryTask!=null){main.removeCallbacks(retryTask);retryTask=null;}
+   retryKey=0;retryNext=0;retryTest=false;
+ }
+ private static void scheduleRetry(long key,int retry,boolean test){
+   clearRetry();
+   if(retry>=RETRY_MS.length)return;
+   retryKey=key;retryNext=retry+1;retryTest=test;
+   retryTask=()->{
+     retryTask=null;
+     attempt(key,retry+1,test);
+   };
+   main.postDelayed(retryTask,RETRY_MS[retry]);
+ }
+ static void nudge(){
+   if(app==null)return;
+   main.post(()->{
+     if(dialog!=null||foreground!=null||retryTask==null)return;
+     long key=retryKey;int next=retryNext;boolean test=retryTest;
+     clearRetry();
+     retryKey=key;retryNext=next;retryTest=test;
+     retryTask=()->{
+       retryTask=null;
+       attempt(key,next,test);
+     };
+     main.postDelayed(retryTask,250);
+   });
+ }
+ static void resume(Home h){resume(h,0);}
+ static void resume(Home h,long reviewId){
    init(h);foreground=h;
    main.post(()->{
      if(foreground!=h)return;
+     clearRetry();
      if(dialog!=null&&showing>0&&dialog.getOwnerActivity()==null&&!dialog.getWindow().getDecorView().hasWindowFocus()){
        Dialog stale=dialog;
        dialog=null;showing=0;shownValue=null;shownCategory=null;shownInfo=null;
-       stale.dismiss();
+       try{stale.dismiss();}catch(RuntimeException ignored){}
      }
-     show(false,false);
+     if(reviewId>0)show(true,false,reviewId,0);
+     else show(false,false,0,0);
    });
  }
  static void pause(Home h){
@@ -94,11 +134,55 @@ final class Prompt {
    // The handler already measured the delay. Do not gate the same event on wall-clock time again.
    main.postDelayed(()->{refresh();attempt(-id,0,false);},delay());
  }
- static void resumeQueue(){main.post(()->show(false,false));}
+ static void resumeQueue(){
+   if(app==null)return;
+   main.postDelayed(()->attempt(0,0,false),350);
+ }
+ private static int noticeId(long itemId){return 10000+(int)(Math.abs(itemId)%10000);}
+ static void cancelNotice(long itemId){
+   if(app==null||itemId<=0)return;
+   try{
+     NotificationManager nm=app.getSystemService(NotificationManager.class);
+     if(nm!=null)nm.cancel(noticeId(itemId));
+   }catch(RuntimeException ignored){}
+ }
+ private static boolean notifyFallback(Inbox.Item item){
+   if(app==null||item==null||item.id<=0)return false;
+   try{
+     NotificationManager nm=app.getSystemService(NotificationManager.class);
+     if(nm==null||!nm.areNotificationsEnabled())return false;
+     if(nm.getNotificationChannel(CHANNEL_ID)==null){
+       NotificationChannel ch=new NotificationChannel(CHANNEL_ID,"付款待确认提醒",NotificationManager.IMPORTANCE_HIGH);
+       ch.setDescription("悬浮窗被支付页或系统暂屏蔽时发送顶部提醒");
+       ch.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+       nm.createNotificationChannel(ch);
+     }
+     int icon=app.getResources().getIdentifier("ic_notice","drawable",app.getPackageName());
+     if(icon==0)icon=android.R.drawable.ic_dialog_info;
+     Intent open=new Intent(app,Home.class)
+       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP)
+       .putExtra("review_id",item.id);
+     PendingIntent pi=PendingIntent.getActivity(app,noticeId(item.id),open,
+       PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+     Notification pub=new Notification.Builder(app,CHANNEL_ID)
+       .setSmallIcon(icon).setColor(0xff135e4d)
+       .setContentTitle("苹果小账本").setContentText("有 1 笔付款待确认").build();
+     String title=item.cents>0?"待确认支出 · ¥ "+amount(item.cents):item.source+" · 金额待补充";
+     String body=item.source+(item.category.isEmpty()?"":" · "+item.category)+"，点击立即确认记账";
+     Notification n=new Notification.Builder(app,CHANNEL_ID)
+       .setSmallIcon(icon).setColor(0xff135e4d)
+       .setContentTitle(title).setContentText(body)
+       .setCategory(Notification.CATEGORY_REMINDER)
+       .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(pub)
+       .setOnlyAlertOnce(true).setAutoCancel(true).setContentIntent(pi).build();
+     nm.notify(noticeId(item.id),n);
+     return true;
+   }catch(RuntimeException e){return false;}
+ }
  private static void attempt(long key,int retry,boolean test){
    if(app==null||(!test&&!enabled(app)))return;
    Inbox.Item item=test?sample:Book.of(app).item(key);
-   if(item==null)return;
+   if(item==null){clearRetry();return;}
    String source=test?"后台测试":item.source;
    if(dialog!=null){
      if(showing!=item.id)Diagnostics.popup(source,"有其他窗口，排队等待");
@@ -107,19 +191,27 @@ final class Prompt {
    if(foreground==null){
      if(app.getSystemService(KeyguardManager.class).isDeviceLocked()||
         !app.getSystemService(PowerManager.class).isInteractive()){
-       Diagnostics.popup(source,"屏幕锁定或熄屏，等待解锁");
+       boolean sent=!test&&notifyFallback(item);
+       Diagnostics.popup(source,sent?"屏幕锁定或熄屏，已发提醒并等待解锁":"屏幕锁定或熄屏，等待解锁");
        return;
      }
      if(!Settings.canDrawOverlays(app)){
-       Diagnostics.popup(source,"后台无法使用悬浮窗，请检查权限");
-     }else{
-       try{show(false,test,key);}
-       catch(RuntimeException e){Diagnostics.popup(source,"后台弹窗失败 · "+e.getClass().getSimpleName());}
+       boolean sent=!test&&notifyFallback(item);
+       Diagnostics.popup(source,sent?"后台无悬浮窗权限，已发横幅通知提醒":"后台无法使用悬浮窗，请检查权限");
+       if(retry<1)scheduleRetry(key,retry,test);
+       return;
      }
-   }else show(false,test,key);
+     try{show(false,test,key,retry);}
+     catch(RuntimeException e){Diagnostics.popup(source,"后台弹窗失败 · "+e.getClass().getSimpleName());}
+   }else show(false,test,key,retry);
    if(dialog==null){
-     if(retry<2)main.postDelayed(()->attempt(key,retry+1,test),retry==0?1200:3000);
-     else Diagnostics.popup(source,"未能打开窗口，请在首页处理");
+     boolean sent=!test&&notifyFallback(item);
+     if(retry<RETRY_MS.length){
+       Diagnostics.popup(source,"窗口打开受阻，稍后重试 ("+(retry+1)+"/"+RETRY_MS.length+")");
+       scheduleRetry(key,retry,test);
+     }else{
+       Diagnostics.popup(source,sent?"未能打开悬浮窗，已发通知提醒（也可回首页处理）":"未能打开窗口，请在首页处理");
+     }
    }
  }
  static void backgroundTest(Home h){
@@ -127,14 +219,15 @@ final class Prompt {
    sample=new Inbox.Item(-1,"支付宝",System.currentTimeMillis(),1280,"购物",true);
    h.moveTaskToBack(true);
    main.removeCallbacks(previewTask);
+   clearRetry();
    main.postDelayed(()->attempt(-1,0,true),3000);
  }
  private static Inbox.Item sample;
  static void preview(){
    sample=new Inbox.Item(-1,"支付宝",System.currentTimeMillis(),review()?1280:0,"购物",review());
-   show(true,true);
+   show(true,true,0,0);
  }
- private static final Runnable previewTask=()->show(true,true);
+ private static final Runnable previewTask=()->show(true,true,0,0);
  static void previewLater(Context c,int channel,Rule.Result result){
    sample=new Inbox.Item(-1,channel==0?"微信":"支付宝",System.currentTimeMillis(),result.cents,result.category,review());
    init(c);main.removeCallbacks(previewTask);
@@ -148,12 +241,13 @@ final class Prompt {
      if(app==null)return;
      if(dialog!=null&&showing>0){
        Inbox.Item item=Book.of(app).item(showing);
-       if(item==null||item.id!=showing)dialog.dismiss();
+       if(item==null||item.id!=showing){cancelNotice(showing);dialog.dismiss();}
      }
      refresh();
    });
  }
- static void show(boolean manual,boolean preview){show(manual,preview,0);}
+ static void show(boolean manual,boolean preview){show(manual,preview,0,0);}
+ static void show(boolean manual,boolean preview,long id){show(manual,preview,id,0);}
  private static android.graphics.drawable.GradientDrawable round(int color,int radius){
    android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
    bg.setColor(color);bg.setCornerRadius(radius);return bg;
@@ -163,7 +257,7 @@ final class Prompt {
    if(bold)t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
    return t;
  }
- static void show(boolean manual,boolean preview,long id){
+ static void show(boolean manual,boolean preview,long id,int retry){
    if(app==null||dialog!=null||(!manual&&!enabled(app)))return;
    Home home=preview&&Settings.canDrawOverlays(app)?null:foreground;
    if(home==null&&(!Settings.canDrawOverlays(app)||app.getSystemService(KeyguardManager.class).isDeviceLocked()
@@ -176,13 +270,17 @@ final class Prompt {
    }
    Context context=home!=null?home:app;
    if(home==null&&Build.VERSION.SDK_INT>=30){
-     android.view.Display display=app.getSystemService(android.hardware.display.DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
-     if(display==null)return;
-     context=app.createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,null);
+     try{
+       android.view.Display display=app.getSystemService(android.hardware.display.DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+       if(display!=null)context=app.createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,null);
+     }catch(RuntimeException ignored){context=app;}
    }
    Dialog d=new Dialog(context,android.R.style.Theme_Material_Light_Dialog_NoActionBar);
    if(home!=null)d.setOwnerActivity(home);
-   else d.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+   else{
+     d.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+     d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+   }
    Context themed=d.getContext();
    int dp=Math.round(20*app.getResources().getDisplayMetrics().density);
    int ink=0xff15392f,green=0xff11614e;
@@ -252,8 +350,11 @@ final class Prompt {
    TextView later=label(themed,"稍后",0xff516b61,15,false);
    TextView confirm=label(themed,preview?"模拟确认":"确认记账",0xffffffff,16,true);
    confirm.setBackground(round(green,dp*2));
+   boolean[] focused={home!=null};
+   boolean[] closedByUser={false};
    for(TextView action:new TextView[]{ignore,later,confirm}){
-     action.setGravity(Gravity.CENTER);action.setOnClickListener(v->d.dismiss());
+     action.setGravity(Gravity.CENTER);
+     action.setOnClickListener(v->{closedByUser[0]=true;d.dismiss();});
      actions.addView(action,new LinearLayout.LayoutParams(0,dp*5/2,action==confirm?2:1));
    }
    actions.setPadding(0,dp/2,0,0);form.addView(actions);
@@ -264,29 +365,58 @@ final class Prompt {
    d.getWindow().setLayout(Math.min(app.getResources().getDisplayMetrics().widthPixels-dp*2,dp*20),WindowManager.LayoutParams.WRAP_CONTENT);
    d.setCanceledOnTouchOutside(true);
    d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+   String origin=preview?"后台测试":item.source;
+   long retryTarget=preview?-1:-item.id;
    d.setOnDismissListener(x->{
      if(dialog==d){
        dialog=null;showing=0;shownValue=null;shownCategory=null;shownInfo=null;
-       if(!preview)book.defer(item.id);
-       main.post(()->show(false,false));
+       if(!preview){
+         if(focused[0]||closedByUser[0]){
+           book.defer(item.id);
+           cancelNotice(item.id);
+         }else{
+           boolean sent=notifyFallback(item);
+           Diagnostics.popup(origin,sent?"系统关闭了未显示的小窗，已发通知并重试":"系统关闭了未显示的小窗，稍后重试");
+           scheduleRetry(retryTarget,retry,false);
+           return;
+         }
+       }
+       main.post(()->attempt(0,0,false));
      }
    });
-   String origin=preview?"后台测试":item.source;
    try{d.show();}catch(RuntimeException e){Diagnostics.popup(origin,"小窗不可用 · "+e.getClass().getSimpleName());return;}
    dialog=d;showing=item.id;
+   if(!preview&&item.id>0&&home!=null)cancelNotice(item.id);
    if(!preview||id<0){
      View decor=d.getWindow().getDecorView();
-     boolean[] focused={false};
      decor.getViewTreeObserver().addOnWindowFocusChangeListener(hasFocus->{
        if(hasFocus&&!focused[0]&&dialog==d){
          focused[0]=true;
+         clearRetry();
+         if(!preview&&item.id>0)cancelNotice(item.id);
          Diagnostics.popup(origin,home==null?"后台悬浮窗已获得焦点":"已在应用内打开");
        }
      });
-     main.postDelayed(()->{
-       if(dialog==d&&!focused[0]&&!decor.hasWindowFocus())
-         Diagnostics.popup(origin,"窗口未获得焦点，请在首页核对");
-     },1600);
+     if(decor.hasWindowFocus()&&!focused[0]){
+       focused[0]=true;clearRetry();
+       if(!preview&&item.id>0)cancelNotice(item.id);
+       Diagnostics.popup(origin,home==null?"后台悬浮窗已获得焦点":"已在应用内打开");
+     }
+     if(home==null&&!focused[0]){
+       main.postDelayed(()->{
+         if(dialog==d&&!focused[0]&&!decor.hasWindowFocus()){
+           dialog=null;showing=0;shownValue=null;shownCategory=null;shownInfo=null;
+           try{d.dismiss();}catch(RuntimeException ignored){}
+           boolean sent=!preview&&notifyFallback(item);
+           if(retry<RETRY_MS.length){
+             Diagnostics.popup(origin,(sent?"悬浮窗被暂屏蔽，已发通知并将重试 (":"悬浮窗未获焦点，将自动重试 (")+(retry+1)+"/"+RETRY_MS.length+")");
+             scheduleRetry(retryTarget,retry,preview);
+           }else{
+             Diagnostics.popup(origin,sent?"悬浮窗多次未获焦点，已发横幅通知提醒（也可回首页处理）":"窗口未获得焦点，请检查后台弹出界面权限");
+           }
+         }
+       },1400);
+     }
    }
    shownValue=value;shownCategory=category;shownInfo=info;
    int close=timeout();
@@ -294,9 +424,10 @@ final class Prompt {
    form.setOnTouchListener((view,event)->{interacting[0]=true;return false;});
    for(View field:new View[]{value,note,category})field.setOnTouchListener((view,event)->{interacting[0]=true;return false;});
    if(close>0&&(!manual||preview))main.postDelayed(()->{
-     if(dialog==d&&!interacting[0])d.dismiss();
+     if(dialog==d&&!interacting[0]&&focused[0]){closedByUser[0]=true;d.dismiss();}
    },close);
    if(!preview)ignore.setOnClickListener(v->{
+     closedByUser[0]=true;
      try{
        boolean ignored=book.resolve(item,0,"","");
        d.dismiss();refresh();
@@ -315,13 +446,14 @@ final class Prompt {
      if(!preview){
        try{
          if(!book.resolve(item,cents,chosen,memo)){
-           d.dismiss();refresh();Toast.makeText(app,"该记录已处理",Toast.LENGTH_SHORT).show();return;
+           closedByUser[0]=true;d.dismiss();refresh();Toast.makeText(app,"该记录已处理",Toast.LENGTH_SHORT).show();return;
          }
        }catch(RuntimeException e){
          confirm.setEnabled(true);hint.setTextColor(0xffa04d3c);
          hint.setText("保存失败，请检查存储空间后重试");return;
        }
      }
+     closedByUser[0]=true;
      interacting[0]=true;
      showing=0;
      receipt(d,form,scroll,book,item,cents,chosen,memo,preview,dp);

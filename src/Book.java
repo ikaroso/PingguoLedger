@@ -48,6 +48,7 @@ class Book extends SQLiteOpenHelper {
        db.execSQL("INSERT INTO recent VALUES(?,?,?)",new Object[]{item.source,cents,System.currentTimeMillis()});
      }
      db.setTransactionSuccessful();
+     Prompt.cancelNotice(item.id);
      return true;
    }finally{db.endTransaction();}
  }

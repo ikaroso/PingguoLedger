@@ -42,7 +42,7 @@ public class Checkout extends AccessibilityService {
      count=0;collect(root,out,0);
    }finally{root.recycle();}
    String s=out.toString();
-   if(!s.contains("成功")){last="";return;}
+   if(!s.contains("成功")){last="";Prompt.nudge();return;}
    if(!Rule.paid.matcher(s).find())return;
    Rule.Result result=Rule.inspect(s,true);
    if(result.cents==0&&("未找到有效人民币金额".equals(result.reason)||"存在多个金额，请手动核对".equals(result.reason))

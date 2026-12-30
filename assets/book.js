@@ -58,12 +58,13 @@ function refresh(){
  if(tab===3){simulation();return}
  if(tab===4){diagnosis(a,b);return}
  if(tab===2){
- const ov=Ledger.overlay()
+ const ov=Ledger.overlay(),canN=Ledger.canNotify?Ledger.canNotify():true
  const cards=[
    ['通知识别','通知','#2d8a68',0,a?'已开启':'去开启',a?'ok':'warn','读取微信、支付宝付款通知，请开启通知详情'],
-   ['悬浮窗权限','悬浮窗','#4688c7',2,ov?'已开启':'去开启',ov?'ok':'warn','付款完成时跨应用弹出确认或补记小窗'],
+   ['悬浮窗权限','悬浮窗','#4688c7',2,ov?'已开启':'去开启',ov?'ok':'warn','付款后跨应用弹出小窗（小米/OPPO/vivo 需同开后台弹出界面）'],
    ['开机自启动','自启动','#d48a2c',3,'系统设置','neutral','已内置开机与更新自启动，小米等机型建议放行'],
-   ['付款成功页识别 · 可选','付款页','#7b6ec4',1,b?'已开启':'去开启',b?'ok':'neutral','通知缺失时通过无障碍读取付款成功页']
+   ['付款成功页识别 · 可选','付款页','#7b6ec4',1,b?'已开启':'去开启',b?'ok':'neutral','通知缺失时通过无障碍读取付款成功页'],
+   ['通知提醒兜底','待确认','#3a9fa2',4,canN?'已开启':'去开启',canN?'ok':'warn','悬浮窗被支付页或系统拦截时，发顶部横幅通知点击确认']
  ]
  $('main').innerHTML='<button class="link" onclick="go(0)">‹ 返回账本</button><h2>自动记账与设置</h2>'+
  '<div class="secLabel">权限与服务</div><section class="box groupCard">'+

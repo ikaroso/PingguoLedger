@@ -12,8 +12,15 @@ import android.widget.Toast;
 public class Home extends Activity {
  WebView web;
  Book book;
+ private long pendingReviewId;
+ private void captureIntent(Intent intent){
+   if(intent==null)return;
+   long id=intent.getLongExtra("review_id",0);
+   if(id>0)pendingReviewId=id;
+ }
  protected void onCreate(Bundle state){
    super.onCreate(state);
+   captureIntent(getIntent());
    boolean dark=(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
    getWindow().setStatusBarColor(dark?0xff0f1714:0xfff4f6f1);
    getWindow().setNavigationBarColor(dark?0xff18231f:0xffffffff);
@@ -34,7 +41,14 @@ public class Home extends Activity {
    setContentView(web);
    web.loadUrl("file:///android_asset/index.html");
  }
- protected void onResume(){super.onResume();if(!Diagnostics.notifications)Receipts.rebind(this);web.evaluateJavascript("window.refresh && refresh()",null);Prompt.resume(this);}
+ protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);captureIntent(intent);}
+ protected void onResume(){
+   super.onResume();
+   if(!Diagnostics.notifications)Receipts.rebind(this);
+   web.evaluateJavascript("window.refresh && refresh()",null);
+   long reviewId=pendingReviewId;pendingReviewId=0;
+   Prompt.resume(this,reviewId);
+ }
  protected void onPause(){Prompt.pause(this);super.onPause();}
  public void onBackPressed(){web.evaluateJavascript("window.back && back()",r->{if(!"true".equals(r))moveTaskToBack(true);});}
  private android.media.MediaPlayer player;
@@ -104,6 +118,10 @@ public class Home extends Activity {
      }finally{check.release();tmp.delete();}
    }).start();
  }
+ public void onRequestPermissionsResult(int code,String[] perms,int[] res){
+   super.onRequestPermissionsResult(code,perms,res);
+   if(code==125)web.evaluateJavascript("window.refresh && refresh()",null);
+ }
  protected void onDestroy(){stopSound();web.destroy();super.onDestroy();}
  public class Bridge {
    @SuppressWarnings("deprecation")
@@ -164,6 +182,10 @@ public class Home extends Activity {
    @JavascriptInterface public int inbox(){return book.countPending();}
    @JavascriptInterface public boolean prompts(){return Prompt.enabled(Home.this);}
    @JavascriptInterface public boolean overlay(){return Settings.canDrawOverlays(Home.this);}
+   @JavascriptInterface public boolean canNotify(){
+     NotificationManager nm=getSystemService(NotificationManager.class);
+     return nm!=null&&nm.areNotificationsEnabled();
+   }
    @JavascriptInterface public void testBackground(){runOnUiThread(()->Prompt.backgroundTest(Home.this));}
    @JavascriptInterface public void togglePrompt(boolean on){getSharedPreferences("options",0).edit().putBoolean("prompt",on).apply();}
    @JavascriptInterface public void openPrompt(boolean preview){runOnUiThread(()->{if(preview)Prompt.preview();else Prompt.show(true,false);});}
@@ -211,10 +233,29 @@ public class Home extends Activity {
      try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}
      catch(Exception e){Toast.makeText(Home.this,"请在系统应用设置中开启自启动并取消省电限制",Toast.LENGTH_LONG).show();}
    }
+   private void openAppPermissions(){
+     try{startActivity(new Intent("miui.intent.action.APP_PERM_EDITOR").putExtra("extra_pkgname",getPackageName()));return;}
+     catch(Exception ignored){}
+     try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}
+     catch(Exception e){Toast.makeText(Home.this,"请在系统应用设置中开启后台弹出界面与悬浮窗权限",Toast.LENGTH_LONG).show();}
+   }
+   private void openNotifySettings(){
+     android.content.SharedPreferences p=getSharedPreferences("options",0);
+     if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED
+         &&(!p.getBoolean("askedNotify",false)||shouldShowRequestPermissionRationale("android.permission.POST_NOTIFICATIONS"))){
+       p.edit().putBoolean("askedNotify",true).apply();
+       try{requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},125);return;}
+       catch(Exception ignored){}
+     }
+     try{startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));}
+     catch(Exception e){openAppPermissions();}
+   }
    @JavascriptInterface public void settings(int type){
      runOnUiThread(()->{
        try{
-         if(type==3)openAutoStart();
+         if(type==5)openAppPermissions();
+         else if(type==4)openNotifySettings();
+         else if(type==3)openAutoStart();
          else if(type==2)startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));
          else startActivity(new Intent(type==0?Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS:Settings.ACTION_ACCESSIBILITY_SETTINGS));
        }
