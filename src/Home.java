@@ -36,8 +36,67 @@ public class Home extends Activity {
  protected void onResume(){super.onResume();web.evaluateJavascript("window.refresh && refresh()",null);Prompt.resume(this);}
  protected void onPause(){Prompt.pause(this);super.onPause();}
  public void onBackPressed(){web.evaluateJavascript("window.back && back()",r->{if(!"true".equals(r))moveTaskToBack(true);});}
- protected void onDestroy(){web.destroy();super.onDestroy();}
+ private android.media.MediaPlayer player;
+ private java.io.File sound(){return new java.io.File(getFilesDir(),"easter.audio");}
+ private void stopSound(){if(player!=null){player.release();player=null;}}
+ private void playSound(){
+   if(!sound().isFile())return;
+   stopSound();
+   try{
+     player=new android.media.MediaPlayer();
+     player.setDataSource(sound().getPath());
+     player.setOnPreparedListener(p->p.start());
+     player.setOnCompletionListener(p->stopSound());
+     player.setOnErrorListener((p,a,b)->{stopSound();return true;});
+     player.prepareAsync();
+   }catch(Exception e){stopSound();}
+ }
+ protected void onActivityResult(int code,int result,Intent data){
+   super.onActivityResult(code,result,data);
+   if(code!=123||result!=RESULT_OK||data==null||data.getData()==null)return;
+   new Thread(()->{
+     java.io.File tmp=new java.io.File(getFilesDir(),"easter.tmp");
+     android.media.MediaPlayer check=new android.media.MediaPlayer();
+     try{
+       try(java.io.InputStream in=getContentResolver().openInputStream(data.getData());
+           java.io.FileOutputStream out=new java.io.FileOutputStream(tmp)){
+         byte[] b=new byte[8192];int total=0,n;
+         while((n=in.read(b))!=-1){
+           if((total+=n)>2097152)throw new java.io.IOException();
+           out.write(b,0,n);
+         }
+       }
+       check.setDataSource(tmp.getPath());check.prepare();
+       if(check.getDuration()<=0||check.getDuration()>10000||!tmp.renameTo(sound()))throw new java.io.IOException();
+       runOnUiThread(()->{if(!isDestroyed()){web.evaluateJavascript("surprise()",null);}});
+     }catch(Exception e){
+       runOnUiThread(()->Toast.makeText(this,"请选择 10 秒内、2 MB 以内的可播放音频",Toast.LENGTH_LONG).show());
+     }finally{check.release();tmp.delete();}
+   }).start();
+ }
+ protected void onDestroy(){stopSound();web.destroy();super.onDestroy();}
  public class Bridge {
+   @JavascriptInterface public boolean hasSound(){return sound().isFile();}
+   @JavascriptInterface public void play(){runOnUiThread(()->playSound());}
+   @JavascriptInterface public void silence(){runOnUiThread(()->stopSound());}
+   @JavascriptInterface public void pickSound(){runOnUiThread(()->{
+     Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*").addCategory(Intent.CATEGORY_OPENABLE)
+       .putExtra(Intent.EXTRA_LOCAL_ONLY,true);
+     try{startActivityForResult(i,123);}catch(ActivityNotFoundException ex){
+       Toast.makeText(Home.this,"未找到本地文件选择器",Toast.LENGTH_SHORT).show();
+     }
+   });}
+   @JavascriptInterface public String checkWechat(){return Receipts.checkWechat(book);}
+   @JavascriptInterface public long budget(String key){
+     android.content.SharedPreferences p=getSharedPreferences("budget",0);
+     return p.getLong(key,p.getLong("default",0));
+   }
+   @JavascriptInterface public void setBudget(String key,long cents,boolean recurring){
+     if(!key.matches("[0-9]{4}-[0-9]{2}")||cents<0||cents>999999999)return;
+     android.content.SharedPreferences.Editor p=getSharedPreferences("budget",0).edit();
+     if(recurring)p.putLong("default",cents).remove(key);else p.putLong(key,cents);
+     p.apply();
+   }
    @JavascriptInterface public String suggest(String note,int hour,boolean income){
      return Smart.classify(note,hour,income);
    }

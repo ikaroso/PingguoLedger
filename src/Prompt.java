@@ -13,7 +13,7 @@ import java.util.*;
 final class Prompt {
  private static final Handler main=new Handler(Looper.getMainLooper());
  private static Home foreground;
- private static AlertDialog dialog;
+ private static Dialog dialog;
  private static long showing;
  private static volatile Context app;
  private static EditText shownValue;
@@ -85,6 +85,15 @@ final class Prompt {
    });
  }
  static void show(boolean manual,boolean preview){show(manual,preview,0);}
+ private static android.graphics.drawable.GradientDrawable round(int color,int radius){
+   android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+   bg.setColor(color);bg.setCornerRadius(radius);return bg;
+ }
+ private static TextView label(Context c,String text,int color,int size,boolean bold){
+   TextView t=new TextView(c);t.setText(text);t.setTextColor(color);t.setTextSize(size);
+   if(bold)t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+   return t;
+ }
  static void show(boolean manual,boolean preview,long id){
    if(app==null||dialog!=null||(!manual&&!enabled(app)))return;
    Home home=preview&&Settings.canDrawOverlays(app)?null:foreground;
@@ -102,19 +111,40 @@ final class Prompt {
      if(display==null)return;
      context=app.createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,null);
    }
-   AlertDialog.Builder builder=new AlertDialog.Builder(context,android.R.style.Theme_Material_Light_Dialog_Alert);
-   Context themed=builder.getContext();
+   Dialog d=new Dialog(context,android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+   Context themed=d.getContext();
    int dp=Math.round(20*app.getResources().getDisplayMetrics().density);
+   int ink=0xff15392f,green=0xff11614e;
+   FrameLayout stack=new FrameLayout(themed);
    LinearLayout form=new LinearLayout(themed);
-   form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp,dp/2,dp,0);
+   form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp,dp*5/4,dp,dp);
+   form.setBackground(round(0xfffffdf8,dp*5/4));
+   FrameLayout.LayoutParams card=new FrameLayout.LayoutParams(-1,-2);
+   card.topMargin=dp*2;
+   stack.addView(form,card);
+   ImageView pup=new ImageView(themed);
+   try(java.io.InputStream in=app.getAssets().open("pup.webp")){
+     pup.setImageBitmap(android.graphics.BitmapFactory.decodeStream(in));
+   }catch(java.io.IOException ignored){}
+   stack.addView(pup,new FrameLayout.LayoutParams(dp*6,dp*3,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+   String heading=preview?"模拟确认":item.review?"确认支出":"补记支出";
+   form.addView(label(themed,"曼波记账  ·  "+heading,ink,19,true));
+   TextView spent=label(themed,"本月已支出    ¥ "+amount(book.monthSpent()),green,15,true);
+   spent.setBackground(round(0xffe2f3e6,dp/2));spent.setPadding(dp*2/3,dp/2,dp/2,dp/2);
+   LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);
+   sp.topMargin=dp/2;sp.bottomMargin=dp/3;
+   form.addView(spent,sp);
    TextView info=new TextView(themed);
    info.setText(info(item,preview));
-   info.setTextColor(0xff47675e);info.setTextSize(15);form.addView(info);
+   info.setTextColor(0xff47675e);info.setTextSize(13);form.addView(info);
    EditText value=new EditText(themed);
    value.setHint("¥  0.00");value.setTextSize(28);value.setTextColor(0xff135e4d);
    value.setSingleLine();value.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
    if(item.cents>0)value.setText(amount(item.cents));
-   form.addView(value);
+   LinearLayout cash=new LinearLayout(themed);
+   cash.setGravity(Gravity.CENTER_VERTICAL);
+   cash.addView(label(themed,"¥ ",green,22,true));value.setHint("0.00");
+   cash.addView(value,new LinearLayout.LayoutParams(0,-2,1));form.addView(cash);
    Spinner category=new Spinner(themed);
    ArrayAdapter<String> adapter=new ArrayAdapter<>(themed,android.R.layout.simple_spinner_item,
      new String[]{"自动分类","餐饮","交通","购物","居家","娱乐","医疗","学习","其他"});
@@ -134,9 +164,23 @@ final class Prompt {
        hint.setText(text.length()==0?"":"备注建议 · "+guess);
      }
    });
-   ScrollView scroll=new ScrollView(themed);scroll.addView(form);
-   AlertDialog d=builder.setTitle("曼波记账 · "+(preview?"模拟确认":item.review?"确认支出":"补记支出")).setView(scroll)
-     .setNegativeButton("稍后",null).setNeutralButton("忽略",null).setPositiveButton(preview?"关闭预览":"确认记账",null).create();
+   LinearLayout actions=new LinearLayout(themed);
+   actions.setGravity(Gravity.CENTER_VERTICAL);
+   TextView ignore=label(themed,"忽略",0xffa04d3c,15,false);
+   TextView later=label(themed,"稍后",0xff516b61,15,false);
+   TextView confirm=label(themed,preview?"关闭预览":"确认记账",0xffffffff,16,true);
+   confirm.setBackground(round(green,dp*2));
+   for(TextView action:new TextView[]{ignore,later,confirm}){
+     action.setGravity(Gravity.CENTER);action.setOnClickListener(v->d.dismiss());
+     actions.addView(action,new LinearLayout.LayoutParams(0,dp*5/2,action==confirm?2:1));
+   }
+   actions.setPadding(0,dp/2,0,0);form.addView(actions);
+   ScrollView scroll=new ScrollView(themed);scroll.addView(stack);
+   d.setContentView(scroll);
+   d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+   d.getWindow().setDimAmount(0.42f);
+   d.getWindow().setLayout(Math.min(app.getResources().getDisplayMetrics().widthPixels-dp*2,dp*20),WindowManager.LayoutParams.WRAP_CONTENT);
+   d.setCanceledOnTouchOutside(true);
    if(home!=null)d.setOwnerActivity(home);
    else d.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
    d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -159,10 +203,9 @@ final class Prompt {
    if(close>0&&(!manual||preview))main.postDelayed(()->{
      if(dialog==d&&!interacting[0])d.dismiss();
    },close);
-   for(int which:new int[]{-1,-2,-3})d.getButton(which).setTextColor(0xff135e4d);
    if(preview)return;
-   d.getButton(-3).setOnClickListener(v->finish(d,book,item,0,"",""));
-   d.getButton(-1).setOnClickListener(v->{
+   ignore.setOnClickListener(v->finish(d,book,item,0,"",""));
+   confirm.setOnClickListener(v->{
      String raw=value.getText().toString().trim();
      if(!raw.matches("[0-9]{1,7}(\\.[0-9]{1,2})?")||new BigDecimal(raw).signum()<=0){
        value.setError("请输入正数，最多两位小数");return;
@@ -172,7 +215,7 @@ final class Prompt {
      finish(d,book,item,new BigDecimal(raw).movePointRight(2).longValueExact(),chosen,memo);
    });
  }
- private static void finish(AlertDialog d,Book book,Inbox.Item item,long cents,String category,String note){
+ private static void finish(Dialog d,Book book,Inbox.Item item,long cents,String category,String note){
    try{
      boolean ok=book.resolve(item,cents,category,note);
      d.dismiss();refresh();

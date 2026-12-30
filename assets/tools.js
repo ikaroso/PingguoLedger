@@ -59,7 +59,7 @@ function diagnosis(a,b){
  const status=(enabled,live)=>!enabled?'未授权':live?'已连接':'已授权，等待连接'
  $('main').innerHTML=returnLink+'<div class="row"><h2>识别诊断</h2><button class="link" onclick="refresh()">刷新</button></div>'+
  '<div class="box"><div class="row">通知监听<b>'+status(a,notify)+'</b></div><br><div class="row">付款页识别<b>'+status(b,access)+'</b></div><p>若一直等待连接，请在系统设置中重新开启对应服务。</p></div>'+
- '<div class="box"><h3>漏记补录</h3><p>仅检查近 24 小时仍在通知栏的支付宝交易提醒。核对后再补记。</p><button class="link" onclick="checkPending()">检查支付宝通知 ›</button><div id="pending"></div></div>'+
+ '<div class="box"><h3>漏记补录</h3><p>检查近 24 小时仍在通知栏的交易提醒。微信无金额消息只会加入待确认。</p><button class="link" onclick="checkPending()">检查支付宝通知 ›</button><button class="link" onclick="checkWx()">检查微信支付通知 ›</button><div id="pending"></div></div>'+
  '<div class="row"><h3>近期处理记录</h3><button class="link" onclick="Ledger.clearDiagnostics();refresh()">清空</button></div>'+
  '<p>仅在内存中保留最近 20 条，进程结束后清空。模拟测试不计入这里。</p>'+
  (events.length?events.map(([ts,src,type,reason])=>{
@@ -116,3 +116,4 @@ function paymentOptions(){
  '<label>自动收起<input type="number" inputmode="decimal" min="0" max="600" step="0.1" id="closeTime" value="'+Ledger.timeout()/1000+'"> 秒</label>'+
  '<p>延迟填 0 立即弹出，收起填 0 常驻。开始填写后不会自动收起。超时只收起窗口，不会入账。</p><p id="timingError"></p><button class="primary wide" onclick="saveTimes()">保存时间</button></section>'
 }
+function checkWx(){const msg=Ledger.checkWechat();$('pending').textContent=msg;toast(msg)}

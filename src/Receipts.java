@@ -7,6 +7,24 @@ public class Receipts extends NotificationListenerService {
  public void onListenerConnected(){Prompt.init(this);listener=this;Diagnostics.notifications=true;}
  public void onListenerDisconnected(){if(listener==this){listener=null;Diagnostics.notifications=false;}}
  public void onDestroy(){onListenerDisconnected();super.onDestroy();}
+ static String checkWechat(Book book){
+   Receipts service=listener;
+   if(service==null)return "通知服务未连接";
+   try{
+     StatusBarNotification[] items=service.getActiveNotifications();
+     int found=0;
+     if(items!=null)for(StatusBarNotification n:items){
+       if(!"微信".equals(Rule.channel(n.getPackageName()))||System.currentTimeMillis()-n.getPostTime()>86400000L)continue;
+       Notification a=n.getNotification();
+       if(a.extras==null||(a.flags&Notification.FLAG_GROUP_SUMMARY)!=0)continue;
+       Rule.Result r=parse(a,"微信");
+       if(!r.prompt)continue;
+       book.capture("微信",r,false,n.getPostTime(),n.getKey().hashCode());
+       found++;
+     }
+     return found==0?"没有找到可补记的微信支付通知":"已检查 "+found+" 条微信支付通知，请查看首页待确认列表";
+   }catch(RuntimeException e){return "暂时无法检查微信通知";}
+ }
  static String pending(Book book,long wanted,long amount){
    Receipts service=listener;
    if(service==null)return "未连接通知服务";

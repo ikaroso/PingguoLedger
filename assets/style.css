@@ -89,3 +89,18 @@ label select,#search{padding:12px;border-radius:14px;background:#f6f7f2;flex:1;m
 @media(max-width:360px){.list{padding-inline:10px}.bill{gap:7px}.ic{width:34px;height:34px}.tools button{font-size:13px}strong{font-size:16px}}
 #suggestion{min-height:34px;margin-bottom:6px}#suggestion small{color:#17624d}#suggestion button{font-size:13px;min-height:34px}.amount{margin-bottom:12px}.grid{margin-bottom:10px}
 .modes{margin:14px 0}.modes button{flex:1}.pending{text-align:left}.box label input{margin-right:8px}#timingError{color:#b94134}
+.gauge{width:100%;display:flex;justify-content:flex-start;gap:14px;padding:13px 16px;text-align:left}
+.gaugeText{flex:1;min-width:0;overflow-wrap:anywhere}
+.gaugeText h3{font-size:17px;margin:3px 0}
+.gauge span{font-size:26px;color:#588275}
+.tank{position:relative;overflow:hidden;border:2px solid;border-radius:50%;width:63px;height:63px;flex:none;display:grid;place-items:center;background:#f5fbf9}
+.tank svg{position:absolute;width:100%;height:100%}
+.tank b{position:relative;font-size:14px;color:#133b31;text-shadow:0 1px 2px #ffffffe0}
+.wave{animation:wave 5s linear infinite}
+@keyframes wave{to{transform:translateX(100px)}}
+@media(prefers-reduced-motion:reduce){.wave{animation:none}}
+dialog.secret{margin:auto;width:91%;max-width:420px;padding:10px 10px 0;border-radius:26px;overflow:auto;background:#fffdf4}
+.comic{position:relative}
+.comic img{width:100%;display:block;border-radius:18px}
+.comic strong{position:absolute;bottom:5%;left:6%;background:#ffe042;color:#302011;border:3px solid;transform:rotate(-9deg);border-radius:19px;padding:3px 15px;font-size:26px;box-shadow:3px 4px #302011}
+.comic button{position:absolute;top:8px;right:8px;background:white;border-radius:50%;width:36px;min-height:36px;font-size:24px}

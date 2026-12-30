@@ -41,7 +41,7 @@ final class Inbox {
    }
  }
  static boolean enqueue(SQLiteDatabase db,String source,Rule.Result r,long stamp,long token,boolean review){
-   db.delete("handled","stamp<?",new String[]{""+(System.currentTimeMillis()-180000)});
+   db.delete("handled","stamp<?",new String[]{""+(System.currentTimeMillis()-86400000L)});
    if(match(db,"handled",source,stamp,token,r.cents)>0)return true;
    long id=match(db,"inbox",source,stamp,token,r.cents);
    if(id>0){

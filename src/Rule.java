@@ -34,6 +34,8 @@ class Rule {
  static Result uncertain(String reason){return new Result(0,reason,"",true);}
  static Result notification(String src,String title,String body,boolean message){
    title=title.trim();body=java.text.Normalizer.normalize(body,java.text.Normalizer.Form.NFKC).trim();
+   if("微信".equals(src)&&"微信".equals(title)&&body.matches("微信支付\\s*发来\\s*[1-9][0-9]*\\s*条消息"))
+     return uncertain("微信支付发来消息，支出金额待填写");
    if("微信".equals(src)&&"微信".equals(title)&&body.matches("^微信支付[:：]\\s*(?:微信)?(?:支付|付款)凭证\\s*$")){
      return uncertain("微信支付凭证无金额");
    }
@@ -92,7 +94,7 @@ class Rule {
    if(!amount.matches("[0-9]{1,7}(\\.[0-9]{1,2})?"))return new Result("金额格式有误");
    String src=channel==0?"微信":"支付宝";
    if(channel==1&&mode==0)return notification(src,"交易提醒","你有一笔"+amount+"元的支出，点击领3元话费券。确认收货后查看订单。",false);
-   if(channel==0&&mode==3)return notification(src,"微信支付","支付凭证",true);
+   if(channel==0&&mode==3)return notification(src,"微信","微信支付发来1条消息",true);
    if(mode==1)return inspect((channel==0?"支付成功":"付款成功")+"\n地铁\n￥"+amount+"\n完成",true);
    String body=mode==2?"退款成功 "+amount+"元":mode==3?"支付成功 金额已隐藏":
       mode==4?"支付成功 "+amount+"元 优惠 "+(new BigDecimal(amount).compareTo(new BigDecimal("0.01"))==0?"0.02":"0.01")+"元":

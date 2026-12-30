@@ -11,6 +11,25 @@ public class Check {
    n++;
  }
  public static void main(String[] args){
+   for(String text:new String[]{"微信支付发来1条消息","微信支付发来 2 条消息","微信支付发来１条消息"}){
+     Rule.Result r=Rule.notification("微信","微信",text,true);
+     if(!r.prompt||r.cents!=0)throw new AssertionError(text);
+     n++;
+   }
+   for(String text:new String[]{"群聊发来1条消息","微信支付助手发来1条消息","你收到1条消息","同事：微信支付发来1条消息","微信支付发来1条消息，请点击","微信支付发来0条消息"}){
+     Rule.Result r=Rule.notification("微信","微信",text,true);
+     if(r.prompt||r.cents!=0)throw new AssertionError(text);
+     n++;
+   }
+   for(String[] t:new String[][]{
+     {"自行车","交通"},{"修自行车","交通"},{"哈啰共享单车","交通"},{"电瓶车充电","交通"},
+     {"坐地铁","交通"},{"打羽毛球","娱乐"},{"酒店","居家"},{"药店买药","医疗"},
+     {"洗衣液","购物"},{"买耳机","购物"},{"复印资料","学习"},{"吃米粉","餐饮·午餐"},
+     {"冰美式","餐饮·饮品甜点"},{"电影票","娱乐"},{"买手机","购物"},{"猫粮","居家"}
+   }){
+     if(!Smart.classify(t[0],12,false).equals(t[1]))throw new AssertionError(t[0]);
+     n++;
+   }
    for(String[] t:new String[][]{
      {"山姆","购物"},{"200 山姆","购物"},{"晚饭吃肯德基","餐饮·晚餐"},{"地铁","交通"},
      {"瑞幸咖啡","餐饮·饮品甜点"},{"医院","医疗"},{"宽带","居家"},{"书店","学习"},

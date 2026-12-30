@@ -8,6 +8,7 @@ with sync_playwright() as driver:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""let data=[],seq=0; window.Ledger={
       inbox:()=>0,prompts:()=>true,overlay:()=>false,
+      budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},
       review:()=>false,delay:()=>4200,timeout:()=>60000,
       configure:(r,d,t)=>{Ledger.review=()=>r;Ledger.delay=()=>d;Ledger.timeout=()=>t},
       suggest:(s,h)=>s.includes('山姆')?'购物':s.includes('KFC')?(h>=17?'餐饮·晚餐':'餐饮·早餐'):'其他',
@@ -18,12 +19,26 @@ with sync_playwright() as driver:
     page.goto((Path(__file__).resolve().parents[1]/'assets/index.html').as_uri())
     page.wait_for_timeout(350)
     page.screenshot(path='out/home.png')
+    page.click('#secret')
+    page.wait_for_selector('.comic img')
+    page.wait_for_timeout(380)
+    page.screenshot(path='out/comic.png')
+    page.click('.comic button')
+    page.click('.gauge')
+    page.fill('#cap','16')
+    page.get_by_text('保存限额').click()
     page.click('.add')
     page.fill('#value','12.80')
     page.get_by_text("交通",exact=True).click()
     page.fill('#note','<b>地铁</b>')
     page.click('.primary')
     assert '12.80' in page.inner_text('.total')
+    assert '80%' in page.inner_text('.tank')
+    page.screenshot(path='out/gauge.png')
+    page.click('.gauge')
+    page.fill('#cap','10')
+    page.get_by_text('保存限额').click()
+    assert '已超出 ¥ 2.80' in page.inner_text('.gauge')
     assert '<b>地铁</b>' in page.inner_text('.bill')
     page.click('#stats')
     assert '100.0%' in page.inner_text('main')

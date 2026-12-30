@@ -27,7 +27,7 @@ function go(n){limit=50;query='';tab=n;refresh();window.scrollTo(0,0)}
 function back(){if($('sheet').open){$('sheet').close();return true}if(tab){go(tab>=3&&tab!==5?2:0);return true}return false}
 function refresh(){
  let a=Ledger.enabled(0),b=Ledger.enabled(1)
- $('logo').innerHTML='<img width="36" height="36" style="border-radius:12px" src="coin.webp">曼波记账'
+ $('logo').innerHTML='<button id="secret" aria-label="曼波彩蛋" onclick="surprise()"><img width="36" height="36" style="border-radius:12px" src="coin.webp"></button>曼波记账'
  $('auto').innerHTML='<i class="dot" style="background:'+(a||b?'#49ad77':'#ecaa5b')+'"></i>'+(a||b?(Ledger.review()?'逐笔确认':'自动记账已开'):'开启自动记账')+icon('设置')
  $('home').innerHTML=icon('曼波记账')+'账本';$('stats').innerHTML=icon('统计')+'统计'
  $('home').className=tab===0?'active':'';$('stats').className=tab===1?'active':''
@@ -55,6 +55,7 @@ function refresh(){
  if(!out)html+='<div class="box">本月暂无支出</div>'
  else html+='<div class="box">'+Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([c,n])=>'<div class="row"><h3>'+escapeText(c)+'　<small>'+(100*n/out).toFixed(1)+'%</small></h3><b>¥ '+money(n)+'</b></div><div class="bar"><div style="width:'+100*n/out+'%"></div></div>').join('')+'</div>'
  }else{
+ html+=budgetCard(out)
  if(waiting)html+='<button class="box wide link" onclick="go(5)">有 '+waiting+' 笔付款待确认　›</button>'
  html+='<div class="row"><h2>收支明细</h2><small id="count"></small></div>'
  if(rows.length)html+='<input type="search" id="search" placeholder="搜索备注、分类、渠道或金额" maxlength="80" oninput="filterRows(this.value)">'

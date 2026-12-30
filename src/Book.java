@@ -24,6 +24,16 @@ class Book extends SQLiteOpenHelper {
  Inbox.Item item(long id){return Inbox.find(getReadableDatabase(),id);}
  void defer(long id){getWritableDatabase().execSQL("UPDATE inbox SET deferred=1 WHERE id=?",new Object[]{id});}
  String pendingRows(){return Inbox.rows(getReadableDatabase());}
+ long monthSpent(){
+   java.util.Calendar month=java.util.Calendar.getInstance();
+   month.set(java.util.Calendar.DAY_OF_MONTH,1);
+   month.set(java.util.Calendar.HOUR_OF_DAY,0);month.set(java.util.Calendar.MINUTE,0);
+   month.set(java.util.Calendar.SECOND,0);month.set(java.util.Calendar.MILLISECOND,0);
+   long start=month.getTimeInMillis();month.add(java.util.Calendar.MONTH,1);
+   return DatabaseUtils.longForQuery(getReadableDatabase(),
+     "SELECT COALESCE(SUM(-cents),0) FROM bills WHERE cents<0 AND stamp>=? AND stamp<?",
+     new String[]{""+start,""+month.getTimeInMillis()});
+ }
  int countPending(){
    return (int)DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT count(*) FROM inbox",null);
  }
