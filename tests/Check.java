@@ -159,6 +159,7 @@ public class Check {
    if(!"".equals(Csv.cell(null))||!"普通".equals(Csv.cell("普通")))throw new AssertionError();
    if(!"\"a,b\"".equals(Csv.cell("a,b"))||!"\"say \"\"hi\"\"\"".equals(Csv.cell("say \"hi\"")))throw new AssertionError();
    if(!"\"line1\nline2\"".equals(Csv.cell("line1\nline2")))throw new AssertionError();
+   if(!"'=SUM(A1)".equals(Csv.text("=SUM(A1)"))||!"'+1".equals(Csv.text("+1"))||!"'-优惠".equals(Csv.text("-优惠"))||!"'@cmd".equals(Csv.text("@cmd")))throw new AssertionError();
    try{
      java.io.ByteArrayOutputStream buf=new java.io.ByteArrayOutputStream();
      java.io.Writer out=Csv.utf8(buf);

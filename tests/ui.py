@@ -8,7 +8,7 @@ with sync_playwright() as driver:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""let data=[],seq=0; window.Ledger={
       inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
-      appInfo:()=>JSON.stringify(['1.7.5',27,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['1.7.6',28,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
       review:()=>true,delay:()=>200,timeout:()=>0,
@@ -47,10 +47,16 @@ with sync_playwright() as driver:
     assert '已超出 ¥ 2.80' in page.inner_text('.gauge')
     assert '<b>地铁</b>' in page.inner_text('.bill')
     page.click('#stats')
-    assert '100.0%' in page.inner_text('main')
-    assert page.locator('.donut circle').count()>=2
+    assert '100.0%' in page.inner_text('main') and '1笔' in page.inner_text('main')
+    assert page.locator('.donut circle').count()>=2 and page.locator('.dailyBars i').count()>=28
+    assert page.get_attribute('.art','preserveAspectRatio')=='xMaxYMax slice'
     page.screenshot(path='out/stats.png')
     page.click('#home')
+    page.click('.month button:first-child')
+    assert '本月支出' not in page.inner_text('.card') and '本月限额' not in page.inner_text('.gauge')
+    assert page.is_visible('#backToday')
+    page.click('#backToday')
+    assert '本月支出' in page.inner_text('.card') and not page.is_visible('#backToday')
     touch=page.context.new_cdp_session(page)
     def hold(move=False):
         box=page.locator('.bill').first.bounding_box()
@@ -127,7 +133,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','1.7.5','Build 27','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','1.7.6','Build 28','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -149,6 +155,8 @@ with sync_playwright() as driver:
     assert '60' in page.inner_text('#timingError')
     page.fill('#waitTime','1.5')
     page.fill('#closeTime','15')
+    page.evaluate('refresh()')
+    assert page.input_value('#waitTime')=='1.5' and page.input_value('#closeTime')=='15'
     page.get_by_text('保存时间',exact=True).click()
     assert page.input_value('#waitTime')=='1.5'
     page.screenshot(path='out/settings.png')
@@ -187,7 +195,13 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v1.7.5' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v1.7.6' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    page.evaluate("""()=>{
+      const ts=new Date('2026-12-30T17:15:10').getTime()
+      Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
+      refresh()
+    }""")
+    assert '近期弹窗异常' not in page.inner_text('#diagResult')
     page.click('#home')
     page.wait_for_selector('.empty')
     page.evaluate("""()=>{Ledger.inbox=()=>2;Ledger.pendingRows=()=>JSON.stringify([[1,'微信',Date.now(),0,''],[2,'支付宝',Date.now(),1234,'购物']]);refresh()}""")
@@ -201,7 +215,8 @@ with sync_playwright() as driver:
     page.screenshot(path='out/pending-list.png')
     page.evaluate('()=>{Ledger.inbox=()=>0;go(0)}')
     assert not page.locator('.pendingBadge,.pendingBanner').count()
-    page.evaluate("""()=>{Ledger.rows=()=>JSON.stringify(Array.from({length:120},(_,i)=>[i+1,-100,'餐饮',i===110?'地铁':'咖啡','微信',Date.now()]));refresh()}""")
+    page.evaluate("""()=>{Ledger.rows=()=>JSON.stringify(Array.from({length:120},(_,i)=>[i+1,i===0?-123456:-100,'餐饮',i===110?'地铁':'咖啡','微信',Date.now()]));refresh()}""")
+    assert '1,234.56' in page.inner_text('.bill >> nth=0')
     assert page.locator('.bill').count()==50
     page.click('.more')
     assert page.locator('.bill').count()==100
@@ -229,6 +244,9 @@ with sync_playwright() as driver:
     page.click('#settings')
     page.wait_for_timeout(200)
     page.screenshot(path='out/settings-dark.png')
+    page.evaluate("""()=>{Ledger.inbox=()=>1;Ledger.pendingRows=()=>JSON.stringify([[2,'支付宝',Date.now(),123456,'购物']]);go(5)}""")
+    page.wait_for_timeout(200)
+    page.screenshot(path='out/pending-dark.png')
     assert not errors, errors
     print('UI tests passed')
     browser.close()

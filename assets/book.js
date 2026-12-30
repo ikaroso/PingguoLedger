@@ -1,6 +1,25 @@
 const $=id=>document.getElementById(id),pad=x=>String(x).padStart(2,'0'),money=n=>(n/100).toFixed(2)
-const signedYuan=n=>(n<0?'−':'')+'¥ '+money(Math.abs(n))
+const fmtMoney=n=>{const [i,f]=money(Math.abs(n)).split('.');return i.replace(/\B(?=(\d{3})+(?!\d))/g,',')+'.'+f}
+const signedYuan=n=>(n<0?'−':'')+'¥ '+fmtMoney(n)
 const day=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),time=d=>pad(d.getHours())+':'+pad(d.getMinutes())
+const weeks='日一二三四五六'
+const isThisMonth=()=>day(month).slice(0,7)===day(new Date()).slice(0,7)
+const monthLabel=()=>isThisMonth()?'本月':(month.getMonth()+1)+'月'
+function relDay(d){
+ const now=new Date(),t0=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime()
+ const d0=new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime()
+ const diff=Math.round((t0-d0)/86400000)
+ return diff===0?'今天':diff===1?'昨天':''
+}
+function dayHeading(k){
+ const [y,m,dd]=k.split('-').map(Number),d=new Date(y,m-1,dd),rel=relDay(d)
+ return (rel?rel+' · ':'')+m+'月'+dd+'日 周'+weeks[d.getDay()]
+}
+function shortStamp(ts){
+ const d=new Date(ts),rel=relDay(d),now=new Date()
+ if(rel)return rel+' '+time(d)
+ return (d.getFullYear()!==now.getFullYear()?d.getFullYear()+'年':'')+(d.getMonth()+1)+'月'+d.getDate()+'日 '+time(d)
+}
 const escapeText=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const tones={
  餐饮:'#df7f3c',交通:'#4688c7',购物:'#dc6672',居家:'#4b9b73',
@@ -24,6 +43,8 @@ const paths={
  模拟:'M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3',
  诊断:'M3 12h4l2.5-6l4 12l2.5-6H21',
  导出:'M12 3v12M8 11l4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
+ 左:'M15 18l-6-6 6-6',
+ 右:'M9 6l6 6-6 6',
  餐饮:'M4 3V9Q7 13 10 9V3 M7 3V21 M18 21V3Q13 5 14 14H18',
  交通:'M3 17V10L6 5H18L21 10V17Z M3 10H21M6 14H8M16 14H18M6 18V20M18 18V20',
  购物:'M4 8H20L21 21H3Z M8 10V6A4 4 0 0 1 16 6V10',
@@ -36,13 +57,15 @@ const paths={
  奖金:'M3 9H21V13H3ZM5 13V21H19V13M12 21V9C1 9 8 -2 12 9C16 -2 23 9 12 9',
  兼职:'M3 4H21V17H3ZM8 21H16M12 17V21'}
 const icon=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[k.split('·')[0]]+'"/></svg>'
-const art='<svg class="art" viewBox="0 0 340 220" preserveAspectRatio="none"><defs><linearGradient id="h"><stop stop-color="#115647"/><stop offset="1" stop-color="#277664"/></linearGradient></defs><path fill="url(#h)" d="M0 0H340V220H0Z"/><circle cx="277" cy="60" r="25" fill="#ffda92"/><path fill="#75aa86" d="M164 147Q234 109 260 80T340 37V220H164Z"/><path fill="#438971" d="M100 158Q160 153 214 102T340 120V220H100Z"/><path fill="#226755" d="M130 156Q189 131 236 127T340 72V220H130Z"/><path fill="#104f43" d="M0 130Q92 90 183 131T340 115V220H0Z"/><path fill="none" stroke="#e8f1d4" stroke-linecap="round" d="M220 52q5 -1 7 3q1 -5 6 -6M239 34q4 0 6 3q1 -4 5 -4"/></svg>'
-const empty='<div class="box empty"><svg viewBox="0 0 110 92"><ellipse cx="54" cy="76" rx="44" ry="7" fill="#e5f1e8"/><g transform="rotate(-9 50 45)"><rect x="26" y="13" width="53" height="65" rx="8" fill="#347762"/><rect x="30" y="11" width="49" height="62" rx="7" fill="#d6f0bc" stroke="#347762" stroke-width="2"/><path stroke="#347762" stroke-width="3" stroke-linecap="round" d="M41 29H66M41 39H56"/></g><circle cx="79" cy="60" r="16" fill="#ffdf96" stroke="#d2a15b" stroke-width="2"/><path stroke="#a27136" stroke-width="2" fill="none" d="M73 52L79 59L85 52M79 59V69M73 60H85M73 64H85"/></svg><h3>这个月还没有记录</h3><p>点下方「记一笔」，记下第一笔收支</p></div>'
+const chev=dir=>'<svg class="chevSvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[dir]+'"/></svg>'
+const art='<svg class="art" viewBox="0 0 340 220" preserveAspectRatio="xMaxYMax slice"><defs><linearGradient id="h"><stop stop-color="#115647"/><stop offset="1" stop-color="#277664"/></linearGradient></defs><path fill="url(#h)" d="M0 0H340V220H0Z"/><circle cx="277" cy="60" r="25" fill="#ffda92"/><path fill="#75aa86" d="M164 147Q234 109 260 80T340 37V220H164Z"/><path fill="#438971" d="M100 158Q160 153 214 102T340 120V220H100Z"/><path fill="#226755" d="M130 156Q189 131 236 127T340 72V220H130Z"/><path fill="#104f43" d="M0 130Q92 90 183 131T340 115V220H0Z"/><path fill="none" stroke="#e8f1d4" stroke-linecap="round" d="M220 52q5 -1 7 3q1 -5 6 -6M239 34q4 0 6 3q1 -4 5 -4"/></svg>'
+const emptyBox=(title,sub)=>'<div class="box empty"><svg viewBox="0 0 110 92"><ellipse cx="54" cy="76" rx="44" ry="7" fill="var(--empty-shadow)"/><g transform="rotate(-9 50 45)"><rect x="26" y="13" width="53" height="65" rx="8" fill="var(--empty-cover)"/><rect x="30" y="11" width="49" height="62" rx="7" fill="var(--empty-page)" stroke="var(--empty-ink)" stroke-width="2"/><path stroke="var(--empty-ink)" stroke-width="3" stroke-linecap="round" d="M41 29H66M41 39H56"/></g><circle cx="79" cy="60" r="16" fill="var(--empty-coin)" stroke="var(--empty-coin-ring)" stroke-width="2"/><path stroke="var(--empty-coin-ink)" stroke-width="2" fill="none" d="M73 52L79 59L85 52M79 59V69M73 60H85M73 64H85"/></svg><h3>'+title+'</h3><p>'+sub+'</p></div>'
 let tab=0,month=new Date(),rows=[],timer
 month.setDate(1);month.setHours(0,0,0,0)
 const shift=n=>new Date(month.getFullYear(),month.getMonth()+n,1)
 function move(n){limit=50;month=shift(n);refresh()}
-function go(n){limit=50;diagLimit=50;query='';tab=n;refresh();window.scrollTo(0,0)}
+function jumpToday(){month=new Date();month.setDate(1);month.setHours(0,0,0,0);limit=50;refresh()}
+function go(n){limit=50;diagLimit=50;draftWait=null;draftClose=null;query='';tab=n;refresh();window.scrollTo(0,0)}
 function back(){if($('sheet').open){$('sheet').close();return true}if(tab){go(tab>=3&&tab!==5?2:0);return true}return false}
 function refresh(){
  let a=Ledger.enabled(0),b=Ledger.enabled(1)
@@ -68,34 +91,35 @@ function refresh(){
    ['付款成功页识别 · 可选','付款页','#7b6ec4',1,b?'已开启':'去开启',b?'ok':'neutral','通知缺失时通过无障碍读取付款成功页'],
    ['通知提醒兜底','待确认','#3a9fa2',4,canN?'已开启':'去开启',canN?'ok':'warn','悬浮窗被支付页或系统拦截时，发顶部横幅通知点击确认']
  ]
- $('main').innerHTML='<button class="link" onclick="go(0)">‹ 返回账本</button><h2>自动记账与设置</h2>'+
+ $('main').innerHTML='<button class="link" onclick="go(0)">'+chev('左')+'返回账本</button><h2>自动记账与设置</h2>'+
  '<div class="secLabel">权限与服务</div><section class="box groupCard">'+
- cards.map(([t,ic,tone,i,state,cls,desc])=>'<button class="settingRow" onclick="Ledger.settings('+i+')"><i class="ic sm" style="--ic-bg:'+tone+'22;--ic-fg:'+tone+'">'+icon(ic)+'</i><span class="settingText"><h3>'+t+'</h3><small>'+desc+'</small></span><span class="pill '+cls+'">'+state+'</span><em class="chev">›</em></button>').join('')+
+ cards.map(([t,ic,tone,i,state,cls,desc])=>'<button class="settingRow" onclick="Ledger.settings('+i+')"><i class="ic sm" style="--ic-bg:'+tone+'22;--ic-fg:'+tone+'">'+icon(ic)+'</i><span class="settingText"><h3>'+t+'</h3><small>'+desc+'</small></span><span class="pill '+cls+'">'+state+'</span>'+chev('右')+'</button>').join('')+
  '</section><div class="secLabel">记账与弹窗</div>'+
  paymentOptions()+
  '<div class="secLabel">工具与备份</div>'+
- '<div class="tools"><button onclick="go(3)">'+icon('模拟')+'模拟付款测试 ›</button><button onclick="go(4)">'+icon('诊断')+'识别诊断 ›</button></div>'+
+ '<div class="tools"><button onclick="go(3)">'+icon('模拟')+'模拟付款测试'+chev('右')+'</button><button onclick="go(4)">'+icon('诊断')+'识别诊断'+chev('右')+'</button></div>'+
  exportCard()+
  '<div class="secLabel">隐私与关于</div>'+
  '<div class="box noteList"><div class="noteItem"><i class="ic sm" style="--ic-bg:#2d8a6822;--ic-fg:#2d8a68">'+icon('设置')+'</i><div><h3>识别范围</h3><p>仅记录明确金额的人民币支出；红包、转账、退款等请手动记录，60 秒内同渠道同金额自动合并。</p></div></div>'+
  '<div class="noteItem"><i class="ic sm" style="--ic-bg:#4688c722;--ic-fg:#4688c7">'+icon('账本')+'</i><div><h3>完全离线</h3><p>无联网权限，不保存通知原文；账本仅存本机，卸载会清空，建议定期导出 CSV 备份。</p></div></div></div>'+
  aboutCard();return}
  rows=JSON.parse(Ledger.rows(+month,+shift(1)))
- let out=0,inc=0,cats={}
+ let out=0,inc=0,cats={},counts={}
  for(let r of rows){
  let [,n,c,,,t]=r
- if(n>0)inc+=n;else{const parent=c.split('·')[0];out-=n;cats[parent]=(cats[parent]||0)-n}
+ if(n>0)inc+=n;else{const parent=c.split('·')[0];out-=n;cats[parent]=(cats[parent]||0)-n;counts[parent]=(counts[parent]||0)+1}
 
  }
  let options=''
  for(let i=-24;i<=12;i++){let d=shift(i);options+='<option value="'+i+'" '+(i===0?'selected':'')+'>'+d.getFullYear()+'年 '+(d.getMonth()+1)+'月</option>'}
- let html='<section class="card">'+art+'<div class="month"><button onclick="move(-1)">‹</button><select onchange="move(+this.value)">'+options+'</select><button onclick="move(1)">›</button></div><small>本月支出</small><div class="total"><span>¥</span>'+money(out)+'</div><div class="split"><div><small>收入</small><b>¥ '+money(inc)+'</b></div><div><small>结余</small><b>'+signedYuan(inc-out)+'</b></div></div></section>'
+ const mLabel=monthLabel()
+ let html='<section class="card">'+art+'<div class="month"><button aria-label="上个月" onclick="move(-1)">'+chev('左')+'</button><select onchange="move(+this.value)">'+options+'</select><button aria-label="下个月" onclick="move(1)">'+chev('右')+'</button>'+(isThisMonth()?'':'<button class="todayPill" id="backToday" onclick="jumpToday()">回本月</button>')+'</div><small>'+mLabel+'支出</small><div class="total"><span>¥</span>'+fmtMoney(out)+'</div><div class="split"><div><small>收入</small><b>¥ '+fmtMoney(inc)+'</b></div><div><small>结余</small><b>'+signedYuan(inc-out)+'</b></div></div></section>'
  if(tab===1){
- html+='<h2>支出分类</h2>'
- if(!out)html+='<div class="box empty">本月暂无支出</div>'
- else html+=statsPanel(cats,out)
+ html+='<h2>'+mLabel+'支出分析</h2>'
+ if(!out)html+=emptyBox(mLabel+'暂无支出','点下方「记一笔」新增记录，或切换其他月份查看')
+ else html+=statsPanel(cats,counts,out,rows)
  }else{
- if(waiting)html+='<button class="pendingBanner" onclick="go(5)"><i>'+icon('待确认')+'</i><span><b>'+waiting+' 笔付款待确认</b><small>暂未计入支出</small></span><em>去确认 ›</em></button>'
+ if(waiting)html+='<button class="pendingBanner" onclick="go(5)"><i>'+icon('待确认')+'</i><span><b>'+waiting+' 笔付款待确认</b><small>暂未计入支出</small></span><em>去确认</em></button>'
  html+=budgetCard(out)
  html+='<div class="row"><h2>收支明细</h2><small id="count"></small></div>'
  if(rows.length)html+='<div class="searchWrap">'+icon('搜索')+'<input type="search" id="search" placeholder="搜索备注、分类、渠道或金额" maxlength="80" oninput="filterRows(this.value)"></div>'
@@ -153,7 +177,7 @@ function choose(s,c){
 }
 function done(msg,cents,memo){
  back();go(0)
- const detail=(cents<0?'−':'+')+'¥'+money(Math.abs(cents))+' · '+memo
+ const detail=(cents<0?'−':'+')+'¥'+fmtMoney(cents)+' · '+memo
  toast(msg+'\n'+detail,3200)
 }
 function toast(msg,duration=1500){
@@ -172,8 +196,8 @@ function confirmRemoval(id){
  current=row
  const [,n,c,note,src,t]=row,d=new Date(t)
  $('form').innerHTML='<section class="removal"><h3>删除这笔'+(n<0?'支出':'收入')+'？</h3>'+
-   '<b>¥ '+money(Math.abs(n))+'</b><div>'+escapeText(c)+(note?' · '+escapeText(note):'')+'</div>'+
-   '<p>'+day(d)+' '+time(d)+' · '+src+'<br>删除后无法恢复。</p><p id="err"></p>'+
+   '<b>¥ '+fmtMoney(n)+'</b><div>'+escapeText(c)+(note?' · '+escapeText(note):'')+'</div>'+
+   '<p>'+shortStamp(t)+' · '+src+'<br>删除后无法恢复。</p><p id="err"></p>'+
    '<div class="row"><button id="keep" autofocus onclick="back()">取消</button>'+
    '<button id="delete" onclick="removeBill()">确认删除</button></div></section>'
  $('sheet').showModal()

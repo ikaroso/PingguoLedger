@@ -36,6 +36,16 @@ final class Prompt {
    main.post(()->attempt(0,0,false));
  }
  static String amount(long cents){return BigDecimal.valueOf(cents,2).toPlainString();}
+ static String displayAmount(long cents){
+   return String.format(Locale.US,"%,.2f",BigDecimal.valueOf(cents,2));
+ }
+ private static boolean isDark(Context c){
+   return (c.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
+ }
+ private static android.graphics.drawable.Drawable ripple(int color,android.graphics.drawable.Drawable content,int radius){
+   return new android.graphics.drawable.RippleDrawable(
+     android.content.res.ColorStateList.valueOf(color),content,round(0xffffffff,radius));
+ }
  private static void select(Spinner spinner,String category){
    for(int i=0;i<spinner.getCount();i++)if(category.equals(spinner.getItemAtPosition(i)))spinner.setSelection(i);
  }
@@ -275,7 +285,8 @@ final class Prompt {
        if(display!=null)context=app.createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,null);
      }catch(RuntimeException ignored){context=app;}
    }
-   Dialog d=new Dialog(context,android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+   boolean dark=isDark(context);
+   Dialog d=new Dialog(context,dark?android.R.style.Theme_Material_Dialog_NoActionBar:android.R.style.Theme_Material_Light_Dialog_NoActionBar);
    if(home!=null)d.setOwnerActivity(home);
    else{
      d.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
@@ -283,11 +294,13 @@ final class Prompt {
    }
    Context themed=d.getContext();
    int dp=Math.round(20*app.getResources().getDisplayMetrics().density);
-   int ink=0xff15392f,green=0xff11614e;
+   int cardBg=dark?0xff1a2622:0xfffffdf8,fieldBg=dark?0xff24342f:0xfff2f5f0,badgeBg=dark?0xff1f3b32:0xffe2f3e6;
+   int ink=dark?0xffe6f1ec:0xff15392f,sub=dark?0xff92a89f:0xff47675e,green=dark?0xff4fc09b:0xff11614e;
+   int btnInk=dark?0xff0c241c:0xffffffff,dangerInk=dark?0xfff07a69:0xffa04d3c,rippleTint=dark?0x33ffffff:0x22135e4d;
    FrameLayout stack=new FrameLayout(themed);
    LinearLayout form=new LinearLayout(themed);
    form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp,dp*5/4,dp,dp);
-   form.setBackground(round(0xfffffdf8,dp*5/4));
+   form.setBackground(round(cardBg,dp*5/4));
    FrameLayout.LayoutParams card=new FrameLayout.LayoutParams(-1,-2);
    card.topMargin=dp*2;
    stack.addView(form,card);
@@ -298,22 +311,25 @@ final class Prompt {
    stack.addView(pup,new FrameLayout.LayoutParams(dp*6,dp*3,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
    String heading=preview?"模拟确认":item.review?"确认支出":"补记支出";
    form.addView(label(themed,"苹果小账本  ·  "+heading,ink,19,true));
-   TextView spent=label(themed,"本月已支出    ¥ "+amount(book.monthSpent()),green,15,true);
-   spent.setBackground(round(0xffe2f3e6,dp/2));spent.setPadding(dp*2/3,dp/2,dp/2,dp/2);
+   LinearLayout spentRow=new LinearLayout(themed);
+   spentRow.setGravity(Gravity.CENTER_VERTICAL);
+   spentRow.setBackground(round(badgeBg,dp/2));spentRow.setPadding(dp*2/3,dp/2,dp*2/3,dp/2);
+   spentRow.addView(label(themed,"本月已支出",green,14,false),new LinearLayout.LayoutParams(0,-2,1));
+   spentRow.addView(label(themed,"¥ "+displayAmount(book.monthSpent()),green,16,true));
    LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);
    sp.topMargin=dp/2;sp.bottomMargin=dp/3;
-   form.addView(spent,sp);
+   form.addView(spentRow,sp);
    TextView info=new TextView(themed);
    info.setText(info(item,preview));
-   info.setTextColor(0xff47675e);info.setTextSize(13);form.addView(info);
+   info.setTextColor(sub);info.setTextSize(13);form.addView(info);
    EditText value=new EditText(themed);
-   value.setTextSize(28);value.setTextColor(0xff135e4d);value.setHintTextColor(0xff93a8a0);
+   value.setTextSize(28);value.setTextColor(green);value.setHintTextColor(dark?0xff637b72:0xff93a8a0);
    value.setBackground(null);value.setPadding(dp/4,dp/3,dp/3,dp/3);
    value.setSingleLine();value.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
    if(item.cents>0)value.setText(amount(item.cents));
    LinearLayout cash=new LinearLayout(themed);
    cash.setGravity(Gravity.CENTER_VERTICAL);
-   cash.setBackground(round(0xfff2f5f0,dp*2/3));cash.setPadding(dp*2/3,dp/6,dp/2,dp/6);
+   cash.setBackground(round(fieldBg,dp*2/3));cash.setPadding(dp*2/3,dp/6,dp/2,dp/6);
    cash.addView(label(themed,"¥ ",green,22,true));value.setHint("0.00");
    cash.addView(value,new LinearLayout.LayoutParams(0,-2,1));
    LinearLayout.LayoutParams fieldGap=new LinearLayout.LayoutParams(-1,-2);
@@ -324,32 +340,47 @@ final class Prompt {
      new String[]{"自动分类","餐饮","交通","购物","居家","娱乐","医疗","学习","其他"});
    adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
    category.setAdapter(adapter);if(item.cents>0)select(category,item.category);
-   category.setBackground(round(0xfff2f5f0,dp*2/3));category.setPadding(dp/2,0,dp/2,0);
+   category.setBackground(round(fieldBg,dp*2/3));category.setPadding(dp/2,0,dp/2,0);
    LinearLayout.LayoutParams spinGap=new LinearLayout.LayoutParams(-1,dp*11/5);
    spinGap.topMargin=dp/2;
    form.addView(category,spinGap);
    EditText note=new EditText(themed);
-   note.setHint("备注（选填）");note.setHintTextColor(0xff8fa39b);note.setTextColor(ink);
-   note.setBackground(round(0xfff2f5f0,dp*2/3));note.setPadding(dp*2/3,dp/2,dp*2/3,dp/2);
+   note.setHint("备注（选填）");note.setHintTextColor(dark?0xff6c847b:0xff8fa39b);note.setTextColor(ink);
+   note.setBackground(round(fieldBg,dp*2/3));note.setPadding(dp*2/3,dp/2,dp*2/3,dp/2);
    note.setSingleLine();note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
    form.addView(note,fieldGap);
    Calendar when=Calendar.getInstance();when.setTimeInMillis(item.stamp);
    TextView hint=new TextView(themed);
-   hint.setTextColor(0xff135e4d);hint.setPadding(dp/4,dp/3,0,0);form.addView(hint);
+   hint.setTextColor(green);hint.setPadding(dp/4,dp/3,0,0);form.addView(hint);
+   boolean[] manualCat={false};
+   boolean[] touchedCat={false};
+   Runnable updateHint=()->{
+     String memo=note.getText().toString().trim();
+     if(memo.isEmpty()){hint.setText("");return;}
+     String guess=Smart.classify(memo,when.get(Calendar.HOUR_OF_DAY),false);
+     boolean autoApply=category.getSelectedItemPosition()==0||(!manualCat[0]&&!"其他".equals(guess));
+     hint.setText((autoApply?"将自动归类 · ":"备注建议 · ")+guess);
+   };
+   category.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+     public void onItemSelected(AdapterView<?> p,View v,int pos,long id){
+       if(touchedCat[0])manualCat[0]=pos!=0;
+       updateHint.run();
+     }
+     public void onNothingSelected(AdapterView<?> p){}
+   });
    note.addTextChangedListener(new android.text.TextWatcher(){
      public void beforeTextChanged(CharSequence s,int start,int count,int after){}
      public void onTextChanged(CharSequence s,int start,int before,int count){}
-     public void afterTextChanged(android.text.Editable text){
-       String guess=Smart.classify(text.toString(),when.get(Calendar.HOUR_OF_DAY),false);
-       hint.setText(text.length()==0?"":"备注建议 · "+guess);
-     }
+     public void afterTextChanged(android.text.Editable text){updateHint.run();}
    });
    LinearLayout actions=new LinearLayout(themed);
    actions.setGravity(Gravity.CENTER_VERTICAL);
-   TextView ignore=label(themed,"忽略",0xffa04d3c,15,false);
-   TextView later=label(themed,"稍后",0xff516b61,15,false);
-   TextView confirm=label(themed,preview?"模拟确认":"确认记账",0xffffffff,16,true);
-   confirm.setBackground(round(green,dp*2));
+   TextView ignore=label(themed,"忽略",dangerInk,15,false);
+   TextView later=label(themed,"稍后",sub,15,false);
+   TextView confirm=label(themed,preview?"模拟确认":"确认记账",btnInk,16,true);
+   ignore.setBackground(ripple(rippleTint,null,dp));
+   later.setBackground(ripple(rippleTint,null,dp));
+   confirm.setBackground(ripple(0x33ffffff,round(green,dp*2),dp*2));
    boolean[] focused={home!=null};
    boolean[] closedByUser={false};
    for(TextView action:new TextView[]{ignore,later,confirm}){
@@ -422,7 +453,8 @@ final class Prompt {
    int close=timeout();
    boolean[] interacting={false};
    form.setOnTouchListener((view,event)->{interacting[0]=true;return false;});
-   for(View field:new View[]{value,note,category})field.setOnTouchListener((view,event)->{interacting[0]=true;return false;});
+   for(View field:new View[]{value,note})field.setOnTouchListener((view,event)->{interacting[0]=true;return false;});
+   category.setOnTouchListener((view,event)->{interacting[0]=true;touchedCat[0]=true;return false;});
    if(close>0&&(!manual||preview))main.postDelayed(()->{
      if(dialog==d&&!interacting[0]&&focused[0]){closedByUser[0]=true;d.dismiss();}
    },close);
@@ -440,23 +472,32 @@ final class Prompt {
        value.setError("请输入正数，最多两位小数");return;
      }
      String memo=note.getText().toString().trim();
-     String chosen=category.getSelectedItemPosition()==0?Smart.classify(memo,when.get(Calendar.HOUR_OF_DAY),false):category.getSelectedItem().toString();
+     int hour=when.get(Calendar.HOUR_OF_DAY);
+     String chosen;
+     if(category.getSelectedItemPosition()==0){
+       chosen=Smart.classify(memo,hour,false);
+     }else if(!manualCat[0]&&!memo.isEmpty()){
+       String guess=Smart.classify(memo,hour,false);
+       chosen=!"其他".equals(guess)?guess:category.getSelectedItem().toString();
+     }else{
+       chosen=category.getSelectedItem().toString();
+     }
      long cents=new BigDecimal(raw).movePointRight(2).longValueExact();
-     confirm.setEnabled(false);
+     confirm.setEnabled(false);confirm.setAlpha(0.55f);
      if(!preview){
        try{
          if(!book.resolve(item,cents,chosen,memo)){
            closedByUser[0]=true;d.dismiss();refresh();Toast.makeText(app,"该记录已处理",Toast.LENGTH_SHORT).show();return;
          }
        }catch(RuntimeException e){
-         confirm.setEnabled(true);hint.setTextColor(0xffa04d3c);
+         confirm.setEnabled(true);confirm.setAlpha(1f);hint.setTextColor(dangerInk);
          hint.setText("保存失败，请检查存储空间后重试");return;
        }
      }
      closedByUser[0]=true;
      interacting[0]=true;
      showing=0;
-     receipt(d,form,scroll,book,item,cents,chosen,memo,preview,dp);
+     receipt(d,form,scroll,book,item,cents,chosen,memo,preview,dp,dark);
      if(!preview)refresh();
    });
  }
@@ -468,23 +509,24 @@ final class Prompt {
    });
  }
  private static void receipt(Dialog d,LinearLayout form,ScrollView scroll,Book book,Inbox.Item item,
-                             long cents,String category,String note,boolean preview,int dp){
+                             long cents,String category,String note,boolean preview,int dp,boolean dark){
    Context context=form.getContext();
    android.view.inputmethod.InputMethodManager keyboard=context.getSystemService(android.view.inputmethod.InputMethodManager.class);
    if(keyboard!=null)keyboard.hideSoftInputFromWindow(form.getWindowToken(),0);
    form.removeAllViews();
    form.setGravity(Gravity.CENTER_HORIZONTAL);
-   int green=0xff11614e;
+   int green=dark?0xff4fc09b:0xff11614e,badgeBg=dark?0xff1f3b32:0xffe2f3e6;
+   int ink=dark?0xffe6f1ec:0xff15392f,sub=dark?0xff92a89f:0xff47675e;
    TextView status=label(context,preview?"✓  模拟成功 · 未入账":"✓  记账成功",green,17,true);
-   status.setBackground(round(0xffe2f3e6,dp));status.setPadding(dp,dp/3,dp,dp/3);
+   status.setBackground(round(badgeBg,dp));status.setPadding(dp,dp/3,dp,dp/3);
    form.addView(status);
-   TextView amountView=label(context,"−¥"+amount(cents),0xff15392f,30,true);
+   TextView amountView=label(context,"−¥"+displayAmount(cents),ink,30,true);
    amountView.setPadding(0,dp/2,0,dp/4);form.addView(amountView);
-   TextView detail=label(context,note.isEmpty()?category:note,0xff15392f,17,true);
+   TextView detail=label(context,note.isEmpty()?category:note,ink,17,true);
    detail.setGravity(Gravity.CENTER);detail.setMaxLines(3);
    detail.setEllipsize(android.text.TextUtils.TruncateAt.END);form.addView(detail);
    String source=item.source+(note.isEmpty()?"":" · "+category);
-   TextView summary=label(context,source+"     本月已支出 ¥"+amount(book.monthSpent()),0xff47675e,14,false);
+   TextView summary=label(context,source+" · 本月已支出 ¥"+displayAmount(book.monthSpent()),sub,14,false);
    summary.setGravity(Gravity.CENTER);summary.setPadding(0,dp/2,0,0);form.addView(summary);
    form.setOnClickListener(v->d.dismiss());
    scroll.scrollTo(0,0);

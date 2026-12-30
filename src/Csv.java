@@ -16,6 +16,12 @@ final class Csv {
    }
    return quote?"\""+value.replace("\"","\"\"")+"\"":value;
  }
+ static String text(String value){
+   if(value==null||value.isEmpty())return "";
+   char first=value.charAt(0);
+   if(first=='='||first=='+'||first=='-'||first=='@'||first=='\t'||first=='\r')value="'"+value;
+   return cell(value);
+ }
  static String money(long cents){return BigDecimal.valueOf(cents,2).toPlainString();}
  static String row(long id,long cents,String category,String note,String source,long stamp,long created,
                    SimpleDateFormat dateFmt,SimpleDateFormat timeFmt,SimpleDateFormat fullFmt){
@@ -26,8 +32,8 @@ final class Csv {
    Date when=new Date(stamp);
    String createdText=created>0?fullFmt.format(new Date(created)):"";
    return id+","+dateFmt.format(when)+","+timeFmt.format(when)+","+(income?"收入":"支出")+","+
-     money(Math.abs(cents))+","+money(cents)+","+cell(mainCat)+","+cell(cat)+","+
-     cell(source)+","+cell(note)+","+createdText;
+     money(Math.abs(cents))+","+money(cents)+","+text(mainCat)+","+text(cat)+","+
+     text(source)+","+text(note)+","+createdText;
  }
  static void writeHeader(Writer out) throws IOException {
    out.write('\uFEFF');

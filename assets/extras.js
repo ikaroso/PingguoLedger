@@ -4,10 +4,10 @@ function budgetCard(out){
  const color=ratio>=1?'#ed7155':ratio>=.8?'#e8a63b':'#48b6a0'
  const level=Math.min(1,ratio)
  const percent=ratio>9.99?'999%+':Math.floor(100*ratio)+'%'
- const state=!max?'设置每月限额':ratio>1?'已超出 ¥ '+money(out-max):ratio===1?'已达到限额':'还可用 ¥ '+money(max-out)
+ const state=!max?'设置每月限额':ratio>1?'已超出 ¥ '+fmtMoney(out-max):ratio===1?'已达到限额':'还可用 ¥ '+fmtMoney(max-out)
  const y=100-level*100
  const wave='<svg viewBox="0 0 100 100" aria-hidden="true"><g transform="translate(0 '+y+')"><path fill="'+color+'" opacity=".42" d="M-100 0 q25 -12 50 0t50 0t50 0t50 0t50 0t50 0v110h-300Z"/><path class="wave" fill="'+color+'" opacity=".72" d="M-100 3 q25 11 50 0t50 0t50 0t50 0t50 0t50 0v110h-300Z"/></g></svg>'
- return '<button class="gauge box" onclick="budgetDialog()"><div class="tank" style="border-color:'+color+'">'+wave+'<b>'+(max?percent:'＋')+'</b></div><div class="gaugeText"><small>'+(max?'本月限额 ¥ '+money(max):'每月预算')+'</small><h3 class="'+(ratio>=1?'state-over':ratio>=.8?'state-warn':'state-ok')+'">'+state+'</h3></div><span>›</span></button>'
+ return '<button class="gauge box" onclick="budgetDialog()"><div class="tank" style="border-color:'+color+'">'+wave+'<b>'+(max?percent:'＋')+'</b></div><div class="gaugeText"><small>'+(max?monthLabel()+'限额 ¥ '+fmtMoney(max):'每月预算')+'</small><h3 class="'+(ratio>=1?'state-over':ratio>=.8?'state-warn':'state-ok')+'">'+state+'</h3></div>'+chev('右')+'</button>'
 }
 function budgetDialog(){
  const key=day(month).slice(0,7),max=Ledger.budget(key)
@@ -36,7 +36,23 @@ function surprise(){
  $('sheet').showModal()
  Ledger.play()
 }
-function statsPanel(cats,out){
+function dailyTrend(rows){
+ const totalDays=new Date(month.getFullYear(),month.getMonth()+1,0).getDate()
+ const sums=new Array(totalDays).fill(0)
+ for(const [,n,,,,t] of rows){
+   if(n<0){const dd=new Date(t).getDate()-1;if(dd>=0&&dd<totalDays)sums[dd]-=n}
+ }
+ let peak=0,peakIdx=0
+ for(let i=0;i<totalDays;i++)if(sums[i]>peak){peak=sums[i];peakIdx=i}
+ if(!peak)return ''
+ const m=month.getMonth()+1
+ const bars=sums.map((v,i)=>{
+   const h=v?Math.max(10,Math.round(v/peak*100)):6
+   return '<i class="'+(i===peakIdx?'peak':v?'has':'')+'" style="height:'+h+'%" title="'+m+'月'+(i+1)+'日 ¥ '+fmtMoney(v)+'"></i>'
+ }).join('')
+ return '<section class="box"><div class="row dailyHead"><h3>每日支出走势</h3><small>峰值 '+m+'月'+(peakIdx+1)+'日 · ¥ '+fmtMoney(peak)+'</small></div><div class="dailyBars">'+bars+'</div><div class="dailyAxis"><span>'+m+'月1日</span><span>15日</span><span>'+totalDays+'日</span></div></section>'
+}
+function statsPanel(cats,counts,out,rows){
  const sorted=Object.entries(cats).sort((a,b)=>b[1]-a[1])
  const r=48,circ=2*Math.PI*r,gap=sorted.length>1?2.6:0
  let offset=0
@@ -46,14 +62,14 @@ function statsPanel(cats,out){
    offset+=seg
    return circle
  }).join('')
- const top=sorted.slice(0,5).map(([c,n])=>'<div class="legendRow"><i class="swatch" style="background:'+catColor(c)+'"></i><span>'+escapeText(c)+'</span><b>'+(100*n/out).toFixed(1)+'%</b></div>').join('')
+ const top=sorted.slice(0,5).map(([c,n])=>'<div class="legendRow"><i class="swatch" style="background:'+catColor(c)+'"></i><span>'+escapeText(c)+'</span><b>¥ '+fmtMoney(n)+'</b></div>').join('')
  const bars=sorted.map(([c,n])=>{
-   const tone=catColor(c)
-   return '<div class="row"><h3 class="catTitle"><i class="swatch" style="background:'+tone+'"></i>'+escapeText(c)+'　<small>'+(100*n/out).toFixed(1)+'%</small></h3><b>¥ '+money(n)+'</b></div><div class="bar"><div style="width:'+100*n/out+'%;--bar:'+tone+'"></div></div>'
+   const tone=catColor(c),cnt=counts[c]||0
+   return '<div class="row"><h3 class="catTitle"><i class="swatch" style="background:'+tone+'"></i>'+escapeText(c)+' <small>'+cnt+'笔 · '+(100*n/out).toFixed(1)+'%</small></h3><b>¥ '+fmtMoney(n)+'</b></div><div class="bar"><div style="width:'+100*n/out+'%;--bar:'+tone+'"></div></div>'
  }).join('')
- return '<section class="box donutBox"><div class="donut"><svg viewBox="0 0 140 140" aria-hidden="true"><circle cx="70" cy="70" r="'+r+'" fill="none" stroke="var(--surface-soft)" stroke-width="18"/>'+rings+'</svg><div class="donutCenter"><small>支出合计</small><b>¥'+money(out)+'</b></div></div><div class="legend">'+top+'</div></section><div class="box">'+bars+'</div>'
+ return '<section class="box donutBox"><div class="donut"><svg viewBox="0 0 140 140" aria-hidden="true"><circle cx="70" cy="70" r="'+r+'" fill="none" stroke="var(--surface-soft)" stroke-width="18"/>'+rings+'</svg><div class="donutCenter"><small>支出合计</small><b>¥'+fmtMoney(out)+'</b></div></div><div class="legend">'+top+'</div></section>'+dailyTrend(rows)+'<div class="box">'+bars+'</div>'
 }
-const APP_FALLBACK=['1.7.5',27,'cn.pingguo.ledger']
+const APP_FALLBACK=['1.7.6',28,'cn.pingguo.ledger']
 const APP_AUTHOR='Yukai Ping',APP_EMAIL='pingyukai@foxmail.com'
 let copyTimer
 function appMeta(){
@@ -75,7 +91,7 @@ function exportLedger(){
 }
 function aboutCard(){
  const [ver]=appMeta()
- return '<button id="aboutBtn" class="box aboutBtn" onclick="aboutDialog()"><i class="ic sm">'+icon('关于')+'</i><span><b>关于苹果小账本</b><small>版本与开发者信息</small></span><span class="pill neutral aboutVer">v'+escapeText(String(ver))+'</span><em class="chev">›</em></button>'
+ return '<button id="aboutBtn" class="box aboutBtn" onclick="aboutDialog()"><i class="ic sm">'+icon('关于')+'</i><span><b>关于苹果小账本</b><small>版本与开发者信息</small></span><span class="pill neutral aboutVer">v'+escapeText(String(ver))+'</span>'+chev('右')+'</button>'
 }
 function aboutDialog(){
  if($('sheet').open)return
