@@ -1,0 +1,67 @@
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#f6f7f2;color:#1b352d;font:15px/1.5 sans-serif;--green:#135e4d;--sub:#708079;font-variant-numeric:tabular-nums}
+header,main,nav,dialog{max-width:600px;margin:auto}
+header,nav,.row,button,strong{display:flex;align-items:center;gap:9px}
+header,nav,.row{justify-content:space-between}
+header{padding:21px 20px 14px}strong{font-size:22px;letter-spacing:1px}
+strong svg{color:var(--green);width:29px;height:29px}
+button,input,select{border:none;background:none;color:inherit;font:inherit}
+button{justify-content:center;padding:0;min-height:42px;transition:transform .13s}
+button:active{transform:scale(.94);opacity:.8}
+svg{width:23px;height:23px;flex:none}
+#auto{font-size:13px;background:white;border-radius:24px;padding:0 13px;min-height:36px}
+#auto svg{width:17px}
+.dot{width:7px;height:7px;border-radius:50%;background:#ecaa5b}
+main{padding:0 18px 114px;animation:appear .22s}
+.card,.box{background:white;border-radius:23px;padding:18px 20px;margin:0 0 15px}
+.card{position:relative;overflow:hidden;background:#115647;color:#fff;padding:16px 21px 20px;isolation:isolate}
+.card .art{width:100%;height:100%;position:absolute;inset:0;z-index:-1}
+.month{display:flex;align-items:center;gap:6px;margin:0 0 11px -8px}
+.month button{width:32px;min-height:34px;font-size:22px}
+.month select{appearance:none;font-size:15px;font-weight:600;text-align:center}
+option{color:#16362c}
+small,p{font-size:13px;color:var(--sub)}
+.card small{color:#d3e7df}
+.total{font-weight:600;letter-spacing:-1px;font-size:clamp(28px,9vw,44px);line-height:1.3;overflow-wrap:anywhere}
+.total span{font-size:22px;margin-right:6px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:19px;border-top:1px solid #ffffff33;padding-top:13px}
+.split b{display:block;font-size:17px;overflow-wrap:anywhere}
+h2{font-size:18px;margin:21px 1px 14px}h3{font-size:16px;margin:0}
+.empty{text-align:center;padding:34px 8px 40px}
+.empty svg{width:110px;height:92px;margin-bottom:10px}
+p{margin:7px 0;line-height:1.75}
+nav{position:fixed;bottom:0;left:0;right:0;background:white;padding:12px 9% 15px;box-shadow:0 -5px 24px #1a302909}
+nav button{color:#84928c;flex-direction:column;gap:2px;font-size:12px;min-width:50px}
+.active{color:var(--green);font-weight:bold}
+.add,.primary{background:var(--green);font-size:16px;color:white;border-radius:26px;font-weight:bold;padding:0 25px;min-height:50px}
+.add{background:#c9f39d;color:#184737}
+.bill{width:100%;text-align:left;min-height:72px;gap:12px}
+.bill+.bill{border-top:1px solid #edf0ec}
+.bill span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bill small{display:block;margin-top:2px}
+.ic{display:grid;place-items:center;background:#e8f3e9;color:#246d58;width:42px;height:42px;border-radius:15px}
+.bill b{font-size:17px}
+.income{color:#138157}
+.day{margin:18px 3px 7px;color:var(--sub);font-size:13px}
+.list{padding:2px 15px}
+.bar{height:9px;border-radius:5px;background:#eef1ee;margin:9px 0 20px;overflow:hidden}
+.bar div{height:100%;background:#53a082;border-radius:5px}
+.link{color:var(--green);font-weight:bold}
+dialog{margin:auto auto 0;width:100%;max-width:min(600px,100%);max-height:96vh;border:0;border-radius:26px 26px 0 0;color:inherit;padding:18px 20px 24px;animation:appear .18s}
+dialog::backdrop{background:#0d251f66}
+@keyframes appear{from{transform:translateY(12px);opacity:.5}}
+.tabs{display:flex;gap:4px;background:#f1f4f0;padding:4px;border-radius:16px}
+.tabs button{min-height:36px;width:72px;border-radius:12px}
+.tabs .active{background:white}
+.amount{font-size:32px;font-weight:bold;display:flex;align-items:center;border-bottom:1px solid #dae5df;margin:12px 0 19px}
+input{width:100%;padding:11px;min-width:0;outline-color:#29705a}
+.amount input{font-size:36px;font-weight:bold;outline:0}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:20px}
+.grid button{flex-direction:column;gap:4px;border-radius:15px;padding:12px 0;background:#f6f7f2;font-size:13px}
+.grid .active{background:#dbf3c8;box-shadow:inset 0 0 0 1px #76a887}
+label{display:flex;align-items:center;white-space:nowrap;color:var(--sub);margin:8px 0}
+label input{color:#1b352d;background:#f6f7f2;border-radius:12px;margin-left:14px}
+.primary{flex:1}
+.danger{color:#bf5440;padding:0 10px}
+#toast{position:fixed;bottom:100px;left:50%;transform:translateX(-50%);background:#172f29;color:white;border-radius:24px;padding:10px 20px;display:none}
+#err{color:#ba4333;font-size:13px}
