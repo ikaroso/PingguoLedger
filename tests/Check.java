@@ -206,6 +206,53 @@ public class Check {
    java.util.List<Memo.Stat> qMatch=Memo.suggest(memoEntries,"楼下",-1,5,nowTs);
    if(qMatch.size()!=1||!"楼下老王面馆".equals(qMatch.get(0).label)||qMatch.get(0).avgCents()!=2300)
      throw new AssertionError("Memo prefix match failed");
+   // Password-free (免密支付), auto-debit & 0-yuan payment rules
+   String[][] autoPositive={
+     {"支付宝","交易提醒","你有一笔1.50元的免密支出，商户名称：哈啰单车","150","false","交通"},
+     {"支付宝","支付宝","免密支付成功，实付1.50元","150","false","其他"},
+     {"支付宝","交易提醒","你在哈啰单车通过免密支付付款1.50元","150","false","交通"},
+     {"支付宝","支付宝通知","自动扣款成功，扣款金额15.00元","1500","false","其他"},
+     {"支付宝","支付宝","已为您自动扣款¥12.80","1280","false","其他"},
+     {"支付宝","交易提醒","先享后付扣款成功，实付 28.50 元","2850","false","其他"},
+     {"支付宝","支付宝","【免密支付】你已向瑞幸咖啡付款18.00元","1800","false","餐饮"},
+     {"微信","微信支付","免密支付成功，实付¥2.00","200","false","其他"},
+     {"支付宝","支付宝","行程已结束，本次自动扣款 2.50 元","250","false","其他"},
+     // 0-yuan payments MUST trigger confirmation prompt (prompt=true) with category preserved
+     {"支付宝","交易提醒","你有一笔0.00元的支出，点击领5元券","0","true","其他"},
+     {"支付宝","支付宝","免密支付成功，实付0.00元","0","true","其他"},
+     {"支付宝","交易提醒","你在哈啰单车通过免密支付付款0.00元","0","true","交通"},
+     {"支付宝","支付宝通知","免密支付 0元，商户：青桔单车","0","true","交通"},
+     {"支付宝","免密支付","本次免密扣款0.00元","0","true","其他"},
+     {"支付宝","交易提醒","信用支付扣款 0.00 元，哈啰单车","0","true","交通"},
+     {"支付宝","支付宝","哈啰单车行程已结束，本次免密扣款¥0.00","0","true","交通"},
+     {"微信","微信支付","自动扣款成功 0.00元","0","true","其他"},
+     {"支付宝","支付宝","免密支付成功，点击查看详情","0","true",""}
+   };
+   for(String[] t:autoPositive){
+     Rule.Result r=Rule.notification(t[0],t[1],t[2],false);
+     if(r.cents!=Long.parseLong(t[3])||r.prompt!=Boolean.parseBoolean(t[4])||(!t[5].isEmpty()&&!t[5].equals(r.category)))
+       throw new AssertionError(t[2]+" -> cents="+r.cents+" prompt="+r.prompt+" cat="+r.category+" reason="+r.reason);
+     n++;
+   }
+   String[][] autoIgnored={
+     {"支付宝","支付宝","你已开通哈啰单车免密支付"},
+     {"支付宝","支付宝通知","免密支付签约成功"},
+     {"支付宝","支付宝","已关闭免密支付服务"},
+     {"支付宝","支付宝","明日将为您自动扣款15元"},
+     {"支付宝","支付宝","免密扣款失败，请检查余额"},
+     {"支付宝","交易提醒","你有一笔0.00元的支出，已退款"},
+     {"支付宝","支付宝","开通免密支付立减5元"},
+     {"支付宝","支付宝","免密支付已取消"},
+     {"支付宝","交易提醒","你在淘宝使用免密支付付款12元，交易已关闭"},
+     {"支付宝","订单物流","已骑行 5 分钟"},
+     {"支付宝","支付宝","订单已完成，感谢使用"},
+     {"支付宝","支付宝","免密支付成功可领3元红包"}
+   };
+   for(String[] t:autoIgnored){
+     Rule.Result r=Rule.notification(t[0],t[1],t[2],false);
+     if(r.cents!=0||r.prompt)throw new AssertionError("should ignore: "+t[2]+" -> "+r.reason);
+     n++;
+   }
    n+=5;
    System.out.println(n+" cases passed");
  }

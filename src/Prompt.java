@@ -67,8 +67,9 @@ final class Prompt {
    });
  }
  static String info(Inbox.Item item,boolean preview){
+   boolean zeroKnown=!preview&&item.cents==0&&!item.category.isEmpty();
    return item.source+" · "+new SimpleDateFormat("MM月dd日 HH:mm",Locale.CHINA).format(new Date(item.stamp))+
-     (preview?"\n小窗预览，不会写入账本":item.cents>0?"\n已填入识别结果，请核对后确认。":"\n付款金额未能确认，请核对后填写。");
+     (preview?"\n小窗预览，不会写入账本":item.cents>0?"\n已填入识别结果，请核对后确认。":zeroKnown?"\n已识别为 0 元免密或抵扣支付，确认可留痕，或修改金额/忽略。":"\n付款金额未能确认，请核对后填写。");
  }
  static synchronized void init(Context context){
    app=context.getApplicationContext();
@@ -179,7 +180,7 @@ final class Prompt {
      Notification pub=new Notification.Builder(app,CHANNEL_ID)
        .setSmallIcon(icon).setColor(0xff135e4d)
        .setContentTitle("苹果小账本").setContentText("有 1 笔付款待确认").build();
-     String title=item.cents>0?"待确认支出 · ¥ "+displayAmount(item.cents):item.source+" · 金额待补充";
+     String title=item.cents>0?"待确认支出 · ¥ "+displayAmount(item.cents):!item.category.isEmpty()?"待确认 0 元支付 · "+item.source:item.source+" · 金额待补充";
      String body=item.source+(item.category.isEmpty()?"":" · "+item.category)+"，点击立即确认记账";
      Notification n=new Notification.Builder(app,CHANNEL_ID)
        .setSmallIcon(icon).setColor(0xff135e4d)
@@ -329,6 +330,7 @@ final class Prompt {
    value.setBackground(null);value.setPadding(dp/4,dp/3,dp/3,dp/3);
    value.setSingleLine();value.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
    if(item.cents>0)value.setText(amount(item.cents));
+   else if(!preview&&!item.category.isEmpty())value.setText("0.00");
    LinearLayout cash=new LinearLayout(themed);
    cash.setGravity(Gravity.CENTER_VERTICAL);
    cash.setBackground(round(fieldBg,dp*2/3));cash.setPadding(dp*2/3,dp/6,dp/2,dp/6);
@@ -341,7 +343,7 @@ final class Prompt {
    ArrayAdapter<String> adapter=new ArrayAdapter<>(themed,android.R.layout.simple_spinner_item,
      new String[]{"自动分类","餐饮","交通","购物","居家","娱乐","医疗","学习","其他"});
    adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-   category.setAdapter(adapter);if(item.cents>0)select(category,item.category);
+   category.setAdapter(adapter);if(item.cents>0||!item.category.isEmpty())select(category,item.category);
    category.setBackground(round(fieldBg,dp*2/3));category.setPadding(dp/2,0,dp/2,0);
    LinearLayout.LayoutParams spinGap=new LinearLayout.LayoutParams(-1,dp*11/5);
    spinGap.topMargin=dp/2;
@@ -505,15 +507,15 @@ final class Prompt {
    if(!preview)ignore.setOnClickListener(v->{
      closedByUser[0]=true;
      try{
-       boolean ignored=book.resolve(item,0,"","");
+       boolean ignored=book.resolve(item,false,0,"","");
        d.dismiss();refresh();
        Toast.makeText(app,ignored?"已忽略":"该记录已处理",Toast.LENGTH_SHORT).show();
      }catch(RuntimeException e){hint.setText("操作失败，请重试");}
    });
    confirm.setOnClickListener(v->{
      String raw=value.getText().toString().trim();
-     if(!raw.matches("[0-9]{1,7}(\\.[0-9]{1,2})?")||new BigDecimal(raw).signum()<=0){
-       value.setError("请输入正数，最多两位小数");return;
+     if(!raw.matches("[0-9]{1,7}(\\.[0-9]{1,2})?")){
+       value.setError("请输入有效金额，最多两位小数");return;
      }
      String memo=note.getText().toString().trim();
      int hour=when.get(Calendar.HOUR_OF_DAY);
@@ -531,7 +533,7 @@ final class Prompt {
      confirm.setEnabled(false);confirm.setAlpha(0.55f);
      if(!preview){
        try{
-         if(!book.resolve(item,cents,chosen,memo)){
+         if(!book.resolve(item,true,cents,chosen,memo)){
            closedByUser[0]=true;d.dismiss();refresh();Toast.makeText(app,"该记录已处理",Toast.LENGTH_SHORT).show();return;
          }
        }catch(RuntimeException e){
@@ -565,7 +567,7 @@ final class Prompt {
    TextView status=label(context,preview?"✓  模拟成功 · 未入账":"✓  记账成功",green,17,true);
    status.setBackground(round(badgeBg,dp));status.setPadding(dp,dp/3,dp,dp/3);
    form.addView(status);
-   TextView amountView=label(context,"−¥"+displayAmount(cents),ink,30,true);
+   TextView amountView=label(context,(cents>0?"−¥":"¥")+displayAmount(cents),ink,30,true);
    amountView.setPadding(0,dp/2,0,dp/4);form.addView(amountView);
    TextView detail=label(context,note.isEmpty()?category:note,ink,17,true);
    detail.setGravity(Gravity.CENTER);detail.setMaxLines(3);

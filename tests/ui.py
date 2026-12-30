@@ -10,7 +10,7 @@ with sync_playwright() as driver:
       inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['1.9.0',33,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['1.9.1',34,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
@@ -150,7 +150,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','1.9.0','Build 33','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','1.9.1','Build 34','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -212,7 +212,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v1.9.0' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v1.9.1' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -221,14 +221,14 @@ with sync_playwright() as driver:
     assert '近期弹窗异常' not in page.inner_text('#diagResult')
     page.click('#home')
     page.wait_for_selector('.empty')
-    page.evaluate("""()=>{Ledger.inbox=()=>2;Ledger.pendingRows=()=>JSON.stringify([[1,'微信',Date.now(),0,''],[2,'支付宝',Date.now(),1234,'购物']]);refresh()}""")
-    assert page.inner_text('.pendingBadge')=='2'
+    page.evaluate("""()=>{Ledger.inbox=()=>3;Ledger.pendingRows=()=>JSON.stringify([[1,'微信',Date.now(),0,''],[2,'支付宝',Date.now(),1234,'购物'],[3,'支付宝',Date.now(),0,'交通']]);refresh()}""")
+    assert page.inner_text('.pendingBadge')=='3'
     assert page.locator('.pendingBanner').bounding_box()['y']<page.locator('.gauge').bounding_box()['y']
     page.wait_for_timeout(400)
     page.screenshot(path='out/pending-home.png')
     page.click('.pendingBanner')
-    assert page.locator('.pending').count()==2
-    assert '12.34' in page.inner_text('main') and '填写金额' in page.inner_text('main')
+    assert page.locator('.pending').count()==3
+    assert '12.34' in page.inner_text('main') and '填写金额' in page.inner_text('main') and '¥ 0.00（免密/抵扣）' in page.inner_text('main')
     page.screenshot(path='out/pending-list.png')
     page.evaluate('()=>{Ledger.inbox=()=>0;go(0)}')
     assert not page.locator('.pendingBadge,.pendingBanner').count()
@@ -418,6 +418,22 @@ with sync_playwright() as driver:
     assert page.input_value('#note')=='楼下老王面馆'
     assert '历史习惯 · 餐饮·晚餐' in page.inner_text('#suggestion')
     page.screenshot(path='out/memo-chips.png')
+    page.evaluate('back()')
+    # Regression: 0-yuan expense record saves cleanly, displays without minus sign, opens in expense tab on edit
+    page.evaluate("""()=>{
+      let zrows=[],zseq=500
+      Ledger.rows=(s,e)=>JSON.stringify(zrows.filter(x=>x[5]>=s&&x[5]<e))
+      Ledger.save=(id,n,c,s,t)=>{zrows=zrows.filter(x=>x[0]!=id);zrows.push([id||++zseq,n,c,s,'手动',t]);return true}
+      go(0)
+    }""")
+    page.click('.add')
+    page.fill('#value','0')
+    page.fill('#note','哈啰骑行卡0元免密')
+    page.get_by_text('交通',exact=True).click()
+    page.click('.primary')
+    assert '0.00' in page.inner_text('.bill') and '−0.00' not in page.inner_text('.bill')
+    page.click('.bill')
+    assert page.is_visible('#minus.active')
     page.evaluate('back()')
     assert page.evaluate('window.haptics>0')
     assert not errors, errors

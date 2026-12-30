@@ -638,6 +638,7 @@ function yearInsightsPanel(){
  for(const r of allRows){
    const [,n,,,,t]=r
    if(n>0){yearInc+=n;continue}
+   if(n===0)continue
    const spent=-n,d=new Date(t),k=day(d),h=d.getHours()
    yearOut+=spent
    hourSum[h]+=spent;hourCnt[h]++

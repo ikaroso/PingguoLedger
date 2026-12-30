@@ -65,8 +65,8 @@ final class Memo {
    Map<String,Stat> map=new HashMap<>();
    if(entries!=null){
      for(Entry e:entries){
-       if(e==null||e.cents==0)continue;
-       if(sign>0&&e.cents<0)continue;
+       if(e==null)continue;
+       if(sign>0&&e.cents<=0)continue;
        if(sign<0&&e.cents>0)continue;
        String key=normalize(e.note);
        if(key.isEmpty())continue;

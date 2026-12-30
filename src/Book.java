@@ -40,17 +40,19 @@ class Book extends SQLiteOpenHelper {
  int countPending(){
    return (int)DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT count(*) FROM inbox",null);
  }
- synchronized boolean resolve(Inbox.Item item,long cents,String category,String note){
+ synchronized boolean resolve(Inbox.Item item,boolean record,long cents,String category,String note){
    SQLiteDatabase db=getWritableDatabase();
    db.beginTransaction();
    try{
-     db.execSQL("INSERT INTO handled SELECT source,stamp,token,CASE WHEN cents=0 THEN ? ELSE cents END FROM inbox WHERE id=?",new Object[]{cents,item.id});
+     db.execSQL("INSERT INTO handled SELECT source,stamp,token,CASE WHEN cents=0 THEN ? ELSE cents END FROM inbox WHERE id=?",new Object[]{record?cents:0L,item.id});
      if(db.delete("inbox","id=?",new String[]{""+item.id})!=1)return false;
-     if(cents>0){
+     if(record&&cents>=0){
        if(!save(0,-cents,category,note,item.source,item.stamp))return false;
-       long now=System.currentTimeMillis();
-       db.delete("recent","seen<? OR seen>?",new String[]{""+(now-60000),""+now});
-       db.execSQL("INSERT INTO recent VALUES(?,?,?)",new Object[]{item.source,cents,now});
+       if(cents>0){
+         long now=System.currentTimeMillis();
+         db.delete("recent","seen<? OR seen>?",new String[]{""+(now-60000),""+now});
+         db.execSQL("INSERT INTO recent VALUES(?,?,?)",new Object[]{item.source,cents,now});
+       }
      }
      db.setTransactionSuccessful();
      Prompt.cancelNotice(item.id);
@@ -125,7 +127,7 @@ class Book extends SQLiteOpenHelper {
    if(category==null||note==null||source==null)return false;
    category=category.trim();
    if(category.isEmpty())category="其他";
-   if(cents==0||cents>999999999||cents< -999999999||category.length()>12||note.length()>80||stamp<0)return false;
+   if(cents>999999999||cents< -999999999||category.length()>12||note.length()>80||stamp<0)return false;
    ContentValues v=new ContentValues();
    v.put("cents",cents);v.put("category",category);v.put("note",note);v.put("stamp",stamp);
    if(id>0)return getWritableDatabase().update("bills",v,"id=?",new String[]{""+id})==1;

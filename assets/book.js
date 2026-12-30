@@ -115,8 +115,7 @@ function refresh(){
  let out=0,inc=0,cats={},counts={}
  for(let r of rows){
  let [,n,c,,,t]=r
- if(n>0)inc+=n;else{const parent=c.split('·')[0];out-=n;cats[parent]=(cats[parent]||0)-n;counts[parent]=(counts[parent]||0)+1}
-
+ if(n>0)inc+=n;else if(n<0){const parent=c.split('·')[0];out-=n;cats[parent]=(cats[parent]||0)-n;counts[parent]=(counts[parent]||0)+1}
  }
  let options=''
  for(let i=-24;i<=12;i++){let d=shift(i);options+='<option value="'+i+'" '+(i===0?'selected':'')+'>'+d.getFullYear()+'年 '+(d.getMonth()+1)+'月</option>'}
@@ -158,7 +157,7 @@ function edit(id){
  $('value').oninput=()=>{autoAmount=false}
  $('note').oninput=()=>infer(true)
  $('stamp').oninput=()=>infer(false)
- choose(current?Math.sign(current[1]):-1,current&&current[2])
+ choose(current?(current[1]>0?1:-1):-1,current&&current[2])
  $('sheet').showModal();$('value').focus()
 }
 function quickNote(){
@@ -240,7 +239,7 @@ function choose(s,c){
 function done(msg,cents,memo){
  haptic(2)
  back();go(0)
- const detail=(cents<0?'−':'+')+'¥'+fmtMoney(cents)+' · '+memo
+ const detail=(cents<0?'−':cents>0?'+':'')+'¥'+fmtMoney(cents)+' · '+memo
  toast(msg+'\n'+detail,3200)
 }
 function toast(msg,duration=1500){
@@ -298,7 +297,7 @@ document.addEventListener('click',e=>{
 },true)
 function save(){
  let val=$('value').value.trim(),t=new Date($('stamp').value)
- if(!/^\d{1,7}(\.\d{1,2})?$/.test(val)||Number(val)<=0){$('err').textContent='请输入大于 0 的金额，最多两位小数';return}
+ if(!/^\d{1,7}(\.\d{1,2})?$/.test(val)||(sign>0?Number(val)<=0:Number(val)<0)){$('err').textContent=sign>0?'请输入大于 0 的金额，最多两位小数':'请输入有效金额（支出支持 0 元留痕）';return}
  if(!isFinite(+t)||+t<0||t.getFullYear()<1970||t.getFullYear()>9999){$('err').textContent='请检查日期和时间';return}
  const cents=sign*toCents(val),memo=autoAmount?quickNote().memo:$('note').value.trim()
  if(Ledger.save(current?current[0]:0,cents,category,memo,+t)){

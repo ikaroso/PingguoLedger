@@ -69,7 +69,7 @@ function statsPanel(cats,counts,out,rows){
  }).join('')
  return '<section class="box donutBox"><div class="donut"><svg viewBox="0 0 140 140" aria-hidden="true"><circle cx="70" cy="70" r="'+r+'" fill="none" stroke="var(--surface-soft)" stroke-width="18"/>'+rings+'</svg><div class="donutCenter"><small>支出合计</small><b>¥'+fmtMoney(out)+'</b></div></div><div class="legend">'+top+'</div></section>'+dailyTrend(rows)+'<div class="box">'+bars+'</div>'
 }
-const APP_FALLBACK=['1.9.0',33,'cn.pingguo.ledger']
+const APP_FALLBACK=['1.9.1',34,'cn.pingguo.ledger']
 const APP_AUTHOR='Yukai Ping',APP_EMAIL='pingyukai@foxmail.com'
 let copyTimer
 function appMeta(){

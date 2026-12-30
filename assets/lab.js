@@ -67,7 +67,7 @@ function labPanel(monthRows,out,inc){
    const [,n,c,,,t]=r,d=new Date(t),k=monthKeyOf(d),b=bMap.get(k)
    if(!b)continue
    if(n>0)b.inc+=n
-   else{
+   else if(n<0){
      const spent=-n,p=c.split('·')[0]
      b.out+=spent;b.cats[p]=(b.cats[p]||0)+spent
      if(k===prevKey){const di=d.getDate()-1;if(di>=0&&di<prevDaily.length)prevDaily[di]+=spent}
@@ -225,7 +225,7 @@ function labSankeyCard(monthRows,out,inc){
  for(const [,n,c] of monthRows){
    const p=c.split('·')[0]
    if(n>0)incMap[p]=(incMap[p]||0)+n
-   else expMap[p]=(expMap[p]||0)-n
+   else if(n<0)expMap[p]=(expMap[p]||0)-n
  }
  const leftList=Object.entries(incMap).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({id:'L_'+k,side:'L',name:k,val:v,color:catColor(k)}))
  if(out>inc)leftList.push({id:'L_reserve',side:'L',name:'动用结余',val:out-inc,color:'#8a9b95'})
@@ -461,7 +461,7 @@ function labPosterCard(monthRows,rowsYear,out,inc,y,m){
  for(const r of src){
    const [,n,c,,,t]=r
    if(n>0)pInc+=n
-   else{
+   else if(n<0){
      const sp=-n,p=c.split('·')[0]
      pOut+=sp;cats[p]=(cats[p]||0)+sp
      hourSum[new Date(t).getHours()]+=sp

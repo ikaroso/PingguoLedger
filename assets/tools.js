@@ -27,7 +27,7 @@ function renderRows(){
    html+='<div class="row day">'+dayHeading(k)+'<span>'+(partial?'已显示部分 · ':query?'匹配项 · ':'')+'支出 '+fmtMoney(-sum)+'</span></div><div class="box list">'
    for(const [id,n,c,note,src,t] of list){
      const tone=catColor(c)
-     html+='<button class="bill" data-id="'+id+'" onclick="edit('+id+')"><i class="ic" style="--ic-bg:'+tone+'22;--ic-fg:'+tone+'">'+icon(c)+'</i><span>'+escapeText(note||c)+'<small>'+time(new Date(t))+' · '+src+(note?' · '+escapeText(c):'')+'</small></span><b class="'+(n>0?'income':'')+'">'+(n>0?'+':'−')+fmtMoney(n)+'</b></button>'
+     html+='<button class="bill" data-id="'+id+'" onclick="edit('+id+')"><i class="ic" style="--ic-bg:'+tone+'22;--ic-fg:'+tone+'">'+icon(c)+'</i><span>'+escapeText(note||c)+'<small>'+time(new Date(t))+' · '+src+(note?' · '+escapeText(c):'')+'</small></span><b class="'+(n>0?'income':'')+'">'+(n>0?'+':n<0?'−':'')+fmtMoney(n)+'</b></button>'
    }
    html+='</div>'
  }
@@ -152,7 +152,7 @@ function pendingList(){
  const items=JSON.parse(Ledger.pendingRows())
  $('main').innerHTML='<button class="link" onclick="go(0)">'+chev('左')+'返回账本</button><h2>待确认付款 · '+items.length+'</h2>'+
  (items.length?'<p>点开核对金额和分类，确认后才计入支出。</p>'+items.map(([id,src,t,n,c])=>{
-   return '<button class="pending" onclick="Ledger.reviewItem('+id+')"><span class="row"><b>'+escapeText(src)+' · '+escapeText(c||'待分类')+'</b><small>'+shortStamp(t)+'</small></span><span class="row"><b class="pendingAmount">'+(n?'¥ '+fmtMoney(n):'金额待补充')+'</b><em>'+(n?'去确认':'填写金额')+'</em></span></button>'
+   return '<button class="pending" onclick="Ledger.reviewItem('+id+')"><span class="row"><b>'+escapeText(src)+' · '+escapeText(c||'待分类')+'</b><small>'+shortStamp(t)+'</small></span><span class="row"><b class="pendingAmount">'+(n?'¥ '+fmtMoney(n):c?'¥ 0.00（免密/抵扣）':'金额待补充')+'</b><em>'+(n||c?'去确认':'填写金额')+'</em></span></button>'
  }).join(''):emptyBox('全部处理完了','待确认付款已清空，回到账本查看收支'))
 }
 function setMode(review){
