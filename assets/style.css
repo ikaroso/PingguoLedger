@@ -30,11 +30,11 @@ h2{font-size:18px;margin:21px 1px 14px}h3{font-size:16px;margin:0}
 .empty{text-align:center;padding:34px 8px 40px}
 .empty svg{width:110px;height:92px;margin-bottom:10px}
 p{margin:7px 0;line-height:1.75}
-nav{position:fixed;bottom:0;left:0;right:0;background:white;padding:12px 9% 15px;box-shadow:0 -5px 24px #1a302909}
+nav{position:fixed;bottom:0;left:0;right:0;background:white;padding:12px clamp(12px,5vw,32px) 15px;box-shadow:0 -5px 24px #1a302909}
 nav button{color:#84928c;flex-direction:column;gap:2px;font-size:12px;min-width:50px}
 .active{color:var(--green);font-weight:bold}
 .add,.primary{background:var(--green);font-size:16px;color:white;border-radius:26px;font-weight:bold;padding:0 25px;min-height:50px}
-.add{background:#c9f39d;color:#184737}
+.add{background:#c9f39d;color:#184737;white-space:nowrap;padding-inline:clamp(10px,calc(20vw - 54px),25px)}
 .bill{width:100%;text-align:left;min-height:72px;gap:12px}
 .bill+.bill{border-top:1px solid #edf0ec}
 .bill span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

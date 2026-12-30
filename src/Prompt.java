@@ -21,7 +21,7 @@ final class Prompt {
  private static TextView shownInfo;
  private static SharedPreferences options(){return app.getSharedPreferences("options",0);}
  static boolean review(){return options().getBoolean("review",false);}
- static int delay(){return options().getInt("delayMs",250);}
+ static int delay(){return options().getInt("delayMs",200);}
  static int timeout(){return options().getInt("timeoutMs",0);}
  static void configure(boolean review,int wait,int close){
    options().edit().putBoolean("review",review).putInt("delayMs",Math.max(0,Math.min(60000,wait)))
@@ -62,6 +62,11 @@ final class Prompt {
    if(!p.getBoolean("timingV161",false)){
      SharedPreferences.Editor e=p.edit().putBoolean("timingV161",true);
      if(p.getInt("delayMs",-1)==1000)e.remove("delayMs");
+     e.apply();
+   }
+   if(!p.getBoolean("timingV162",false)){
+     SharedPreferences.Editor e=p.edit().putBoolean("timingV162",true);
+     if(p.getInt("delayMs",-1)==250)e.remove("delayMs");
      e.apply();
    }
  }

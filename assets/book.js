@@ -5,6 +5,7 @@ const paths={
  曼波记账:'M4 19V5Q4 3 6 3H20V21H6Q4 21 4 19T6 17H20 M9 8H15M9 12H12',
  统计:'M4 20V12H8V20Z M10 20V4H14V20Z M16 20V8H20V20Z',
  设置:'M12 3L20 6V12Q20 17 12 21Q4 17 4 12V6Z M9 12L11 14L16 9',
+ 调节:'M3 6H6M12 6H21M3 17H12M18 17H21M6 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M12 17a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
  餐饮:'M4 3V9Q7 13 10 9V3 M7 3V21 M18 21V3Q13 5 14 14H18',
  交通:'M3 17V10L6 5H18L21 10V17Z M3 10H21M6 14H8M16 14H18M6 18V20M18 18V20',
  购物:'M4 8H20L21 21H3Z M8 10V6A4 4 0 0 1 16 6V10',
@@ -31,14 +32,17 @@ function refresh(){
  $('auto').innerHTML='<i class="dot" style="background:'+(a||b?'#49ad77':'#ecaa5b')+'"></i>'+(a||b?(Ledger.review()?'逐笔确认':'自动记账已开'):'开启自动记账')+icon('设置')
  $('home').innerHTML=icon('曼波记账')+'账本';$('stats').innerHTML=icon('统计')+'统计'
  $('home').className=tab===0?'active':'';$('stats').className=tab===1?'active':''
+ $('settings').innerHTML=icon('调节')+'设置'
+ $('settings').className=tab>=2&&tab<=4?'active':''
  const waiting=Ledger.inbox()
  if(tab===5){pendingList();return}
  if(tab===3){simulation();return}
  if(tab===4){diagnosis(a,b);return}
  if(tab===2){
- $('main').innerHTML='<button class="link" onclick="go(0)">‹ 返回账本</button><h2>自动记账</h2><div class="tools"><button onclick="go(3)">模拟付款测试 ›</button><button onclick="go(4)">识别诊断 ›</button></div>'+
- paymentOptions()+
+ $('main').innerHTML='<button class="link" onclick="go(0)">‹ 返回账本</button><h2>自动记账</h2>'+
  ['通知识别','付款成功页识别 · 可选'].map((t,i)=>'<div class="box"><div class="row"><h3>'+t+'</h3><button class="link" onclick="Ledger.settings('+i+')">'+((i?b:a)?'已开启 ›':'去开启 ›')+'</button></div><p>'+(i?'在无障碍的已下载服务中选择曼波记账。授权后可读取微信和支付宝的界面文字，寻找付款成功页。仅在通知不完整时建议开启。':'在通知使用权中允许曼波记账。系统会授予读取全部通知的权限，应用仅处理微信和支付宝的付款提示。请允许这两个应用显示通知详情。')+'</p></div>').join('')+
+ paymentOptions()+
+ '<div class="tools"><button onclick="go(3)">模拟付款测试 ›</button><button onclick="go(4)">识别诊断 ›</button></div>'+
  '<div class="box"><h3>识别范围</h3><p>仅记录能明确识别金额的人民币支出。隐藏金额、红包、转账、退款等请手动记录。相同渠道、金额在 60 秒内会合并，连续付款请核对。</p><h3>完全离线</h3><p>不保存通知和页面原文。账本只存本机，卸载会清空。可随时在系统设置撤销授权。</p></div>';return}
  rows=JSON.parse(Ledger.rows(+month,+shift(1)))
  let out=0,inc=0,cats={}

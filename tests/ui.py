@@ -9,7 +9,7 @@ with sync_playwright() as driver:
     page.add_init_script("""let data=[],seq=0; window.Ledger={
       inbox:()=>0,prompts:()=>true,overlay:()=>false,
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
-      review:()=>false,delay:()=>250,timeout:()=>0,
+      review:()=>false,delay:()=>200,timeout:()=>0,
       configure:(r,d,t)=>{Ledger.review=()=>r;Ledger.delay=()=>d;Ledger.timeout=()=>t},
       suggest:(s,h)=>s.includes('山姆')?'购物':s.includes('KFC')?(h>=17?'餐饮·晚餐':'餐饮·早餐'):'其他',
       simulate:(c,m,v)=>JSON.stringify(m<2?[Math.round(v*100),'识别成功','交通']:[0,'金额隐藏','']),diagnostics:()=>JSON.stringify([true,true,[]]),clearDiagnostics:()=>{},enabled:()=>true,rows:(start,end)=>JSON.stringify(data.filter(x=>x[5]>=start&&x[5]<end)),
@@ -99,10 +99,17 @@ with sync_playwright() as driver:
     assert '0.00' in page.inner_text('.total')
     page.click('#auto')
     page.wait_for_selector('.link')
+    settings_page=page.inner_text('main')
+    page.click('#home')
+    page.click('#settings')
+    assert page.inner_text('main')==settings_page and page.is_visible('#settings.active')
+    titles=['通知识别','付款成功页识别','入账方式','付款弹窗时间','模拟付款测试','识别诊断','识别范围']
+    offsets=[settings_page.index(t) for t in titles]
+    assert offsets==sorted(offsets)
     page.click('#review')
-    assert page.input_value('#waitTime')=='0.25' and page.input_value('#closeTime')=='0'
+    assert page.input_value('#waitTime')=='0.2' and page.input_value('#closeTime')=='0'
     page.get_by_text('保存时间').click()
-    assert page.evaluate('Ledger.delay()')==250 and not page.inner_text('#timingError')
+    assert page.evaluate('Ledger.delay()')==200 and not page.inner_text('#timingError')
     page.fill('#waitTime','0')
     page.fill('#closeTime','0')
     page.get_by_text('保存时间',exact=True).click()
@@ -143,6 +150,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(250)
     assert page.locator('.bill').count()==1
     page.set_viewport_size(dict(width=320,height=680))
+    assert page.evaluate("document.querySelector('nav').scrollWidth<=320")
     page.screenshot(path='out/narrow.png')
     assert page.evaluate('document.body.scrollWidth<=320')
     assert not errors, errors
