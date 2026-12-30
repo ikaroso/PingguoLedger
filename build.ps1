@@ -4,6 +4,7 @@ function Run-Tool($tool){ & $tool @args
  if($LASTEXITCODE -ne 0){ throw "$tool failed" } }
 $b='sdk/android-15'
 $j='sdk/android-35/android.jar'
+if(Test-Path out/classes){ Remove-Item -Recurse -Force out/classes }
 New-Item -Force -Type Directory out,out/classes | Out-Null
 Run-Tool "$b/aapt2.exe" compile --dir res -o out/res.zip
 Run-Tool "$b/aapt2.exe" link -I $j --manifest AndroidManifest.xml -A assets -o out/base.apk out/res.zip
@@ -14,6 +15,6 @@ Push-Location out
 try { Run-Tool "../$b/aapt.exe" add base.apk classes.dex } finally { Pop-Location }
 Run-Tool "$b/zipalign.exe" -f -p 4 out/base.apk out/aligned.apk
 if(!(Test-Path local.jks)){Run-Tool keytool -genkeypair -keystore local.jks -alias muyu -storepass localdev -keypass localdev -keyalg RSA -validity 10000 -dname CN=Muyu}
-Run-Tool java -jar "$b/lib/apksigner.jar" sign --ks local.jks --ks-pass pass:localdev --out Manbo.apk out/aligned.apk
-Run-Tool java -jar "$b/lib/apksigner.jar" verify Manbo.apk
+Run-Tool java -jar "$b/lib/apksigner.jar" sign --ks local.jks --ks-pass pass:localdev --out Pingguo.apk out/aligned.apk
+Run-Tool java -jar "$b/lib/apksigner.jar" verify Pingguo.apk
 

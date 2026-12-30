@@ -1,4 +1,4 @@
-package cn.muyu.ledger;
+package cn.pingguo.ledger;
 import android.app.*;
 import android.content.*;
 import android.os.*;
@@ -196,7 +196,7 @@ final class Prompt {
    }catch(java.io.IOException ignored){}
    stack.addView(pup,new FrameLayout.LayoutParams(dp*6,dp*3,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
    String heading=preview?"模拟确认":item.review?"确认支出":"补记支出";
-   form.addView(label(themed,"曼波记账  ·  "+heading,ink,19,true));
+   form.addView(label(themed,"苹果小账本  ·  "+heading,ink,19,true));
    TextView spent=label(themed,"本月已支出    ¥ "+amount(book.monthSpent()),green,15,true);
    spent.setBackground(round(0xffe2f3e6,dp/2));spent.setPadding(dp*2/3,dp/2,dp/2,dp/2);
    LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);

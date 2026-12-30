@@ -35,3 +35,38 @@ function surprise(){
  $('sheet').showModal()
  Ledger.play()
 }
+const APP_FALLBACK=['1.6.8',19,'cn.pingguo.ledger']
+const APP_AUTHOR='Yukai Ping',APP_EMAIL='pingyukai@foxmail.com'
+let copyTimer
+function appMeta(){
+ try{
+   const info=Ledger.appInfo?JSON.parse(Ledger.appInfo()):null
+   if(Array.isArray(info)&&info[0])return info
+ }catch(e){}
+ return APP_FALLBACK
+}
+function aboutCard(){
+ const [ver]=appMeta()
+ return '<button id="aboutBtn" class="box aboutBtn" onclick="aboutDialog()"><i class="ic">'+icon('关于')+'</i><span><b>关于苹果小账本</b><small>版本与开发者信息</small></span><small class="aboutVer">v'+escapeText(String(ver))+'</small><em>›</em></button>'
+}
+function aboutDialog(){
+ if($('sheet').open)return
+ const [ver,code,pkg]=appMeta()
+ const verText=code?ver+' (Build '+code+')':String(ver)
+ $('form').innerHTML='<section class="about"><div class="aboutHead"><img width="56" height="56" src="coin.webp" alt="苹果小账本"><h3>苹果小账本</h3><span class="aboutTag">v'+escapeText(String(ver))+'</span><p>Android 离线人民币账本</p></div>'+
+   '<div class="aboutList">'+
+   [['版本信息',verText],['应用包名',pkg||'cn.pingguo.ledger'],['系统要求','Android 8.0 及以上'],['数据与隐私','纯本地离线 · 无联网权限'],['开发者',APP_AUTHOR],['联系邮箱',APP_EMAIL]].map(([k,v])=>'<div class="row aboutItem"><small>'+k+'</small><span>'+escapeText(String(v))+'</span></div>').join('')+
+   '</div><div class="row aboutActions"><button class="aboutCopy" onclick="copyEmail(this)">复制邮箱</button><button class="primary" onclick="back()">关闭</button></div></section>'
+ $('sheet').showModal()
+}
+function copyEmail(btn){
+ if(Ledger.copy)Ledger.copy(APP_EMAIL)
+ else if(navigator.clipboard)navigator.clipboard.writeText(APP_EMAIL).catch(()=>{})
+ if(!btn)return
+ clearTimeout(copyTimer)
+ btn.textContent='已复制邮箱 ✓'
+ btn.classList.add('copied')
+ copyTimer=setTimeout(()=>{
+   if(btn.isConnected){btn.textContent='复制邮箱';btn.classList.remove('copied')}
+ },1800)
+}

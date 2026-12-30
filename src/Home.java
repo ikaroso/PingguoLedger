@@ -1,4 +1,4 @@
-package cn.muyu.ledger;
+package cn.pingguo.ledger;
 import android.app.*;
 import android.content.*;
 import android.os.Bundle;
@@ -78,6 +78,25 @@ public class Home extends Activity {
  }
  protected void onDestroy(){stopSound();web.destroy();super.onDestroy();}
  public class Bridge {
+   @SuppressWarnings("deprecation")
+   @JavascriptInterface public String appInfo(){
+     String version="";long code=0;
+     try{
+       android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);
+       if(info.versionName!=null)version=info.versionName;
+       code=android.os.Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode;
+     }catch(Exception ignored){}
+     return new org.json.JSONArray().put(version).put(code).put(getPackageName()).toString();
+   }
+   @JavascriptInterface public void copy(String text){
+     if(text==null||text.length()>200)return;
+     runOnUiThread(()->{
+       try{
+         ClipboardManager cm=getSystemService(ClipboardManager.class);
+         if(cm!=null)cm.setPrimaryClip(ClipData.newPlainText("苹果小账本",text));
+       }catch(Exception ignored){}
+     });
+   }
    @JavascriptInterface public boolean hasSound(){return sound().isFile();}
    @JavascriptInterface public void restoreSound(){runOnUiThread(()->{stopSound();sound().delete();playSound();});}
    @JavascriptInterface public void play(){runOnUiThread(()->playSound());}

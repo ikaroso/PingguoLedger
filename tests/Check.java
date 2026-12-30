@@ -1,4 +1,4 @@
-package cn.muyu.ledger;
+package cn.pingguo.ledger;
 public class Check {
  static int n;
  static void reminder(String text,long expected){

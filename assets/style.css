@@ -119,3 +119,25 @@ dialog.secret{margin:auto;width:91%;max-width:420px;padding:10px 10px 0;border-r
 .comic img{width:100%;display:block;border-radius:18px}
 .comic strong{position:absolute;bottom:5%;left:6%;background:#ffe042;color:#302011;border:3px solid;transform:rotate(-9deg);border-radius:19px;padding:3px 15px;font-size:26px;box-shadow:3px 4px #302011}
 .comic button{position:absolute;top:8px;right:8px;background:white;border-radius:50%;width:36px;min-height:36px;font-size:24px}
+.aboutBtn{width:100%;justify-content:flex-start;gap:12px;padding:15px 18px;text-align:left}
+.aboutBtn .ic{flex:none}
+.aboutBtn span{flex:1;min-width:0}
+.aboutBtn b{display:block;font-size:16px}
+.aboutBtn span small{display:block;margin-top:2px}
+.aboutBtn .aboutVer{white-space:nowrap}
+.aboutBtn em{font-style:normal;font-size:24px;color:#588275;line-height:1}
+.about{padding-top:4px}
+.aboutHead{text-align:center;margin-bottom:16px}
+.aboutHead img{border-radius:16px;box-shadow:0 4px 14px #11564720;margin-bottom:8px}
+.aboutHead h3{font-size:20px;letter-spacing:.5px}
+.aboutTag{display:inline-block;margin-top:6px;padding:2px 11px;border-radius:14px;background:#e8f3e9;color:#185643;font-size:12px;font-weight:600}
+.aboutHead p{margin:6px 0 0}
+.aboutList{background:#f6f7f2;border-radius:18px;padding:4px 16px}
+.aboutItem{min-height:42px;padding:9px 0;gap:12px;align-items:baseline}
+.aboutItem+.aboutItem{border-top:1px solid #e6ece8}
+.aboutItem small{flex:none;white-space:nowrap}
+.aboutItem span{min-width:0;text-align:right;font-size:14px;font-weight:500;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.aboutActions{margin-top:16px;gap:10px}
+.aboutActions button{flex:1 1 0;padding:0 12px}
+.aboutCopy{min-height:50px;border-radius:26px;background:#dcefdc;color:#185643;font-weight:bold;font-size:15px}
+.aboutCopy.copied{background:#c9f39d;color:#184737}

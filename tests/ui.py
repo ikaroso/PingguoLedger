@@ -8,6 +8,7 @@ with sync_playwright() as driver:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""let data=[],seq=0; window.Ledger={
       inbox:()=>0,prompts:()=>true,overlay:()=>false,
+      appInfo:()=>JSON.stringify(['1.6.8',19,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
       review:()=>false,delay:()=>200,timeout:()=>0,
       configure:(r,d,t)=>{Ledger.review=()=>r;Ledger.delay=()=>d;Ledger.timeout=()=>t},
@@ -103,9 +104,24 @@ with sync_playwright() as driver:
     page.click('#home')
     page.click('#settings')
     assert page.inner_text('main')==settings_page and page.is_visible('#settings.active')
-    titles=['通知识别','付款成功页识别','入账方式','付款弹窗时间','模拟付款测试','识别诊断','识别范围']
+    titles=['通知识别','付款成功页识别','入账方式','付款弹窗时间','模拟付款测试','识别诊断','识别范围','关于苹果小账本']
     offsets=[settings_page.index(t) for t in titles]
     assert offsets==sorted(offsets)
+    page.locator('#aboutBtn').scroll_into_view_if_needed()
+    page.wait_for_timeout(150)
+    page.screenshot(path='out/settings-about-btn.png')
+    page.click('#aboutBtn')
+    page.wait_for_selector('.about')
+    about_text=page.inner_text('.about')
+    for expected in ('苹果小账本','1.6.8','Build 19','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+        assert expected in about_text, expected
+    page.wait_for_timeout(250)
+    page.screenshot(path='out/about.png')
+    page.click('.aboutCopy')
+    assert page.evaluate('window.copied')=='pingyukai@foxmail.com'
+    assert '已复制邮箱' in page.inner_text('.aboutCopy')
+    page.click('.aboutActions .primary')
+    assert not page.is_visible('#sheet')
     page.click('#review')
     assert page.input_value('#waitTime')=='0.2' and page.input_value('#closeTime')=='0'
     page.get_by_text('保存时间').click()
@@ -160,6 +176,14 @@ with sync_playwright() as driver:
     assert page.evaluate("document.querySelector('nav').scrollWidth<=320")
     page.screenshot(path='out/narrow.png')
     assert page.evaluate('document.body.scrollWidth<=320')
+    page.click('#settings')
+    assert page.evaluate('document.body.scrollWidth<=320')
+    page.click('#aboutBtn')
+    page.wait_for_selector('.about')
+    assert page.evaluate("document.getElementById('sheet').scrollWidth<=document.getElementById('sheet').clientWidth")
+    page.wait_for_timeout(220)
+    page.screenshot(path='out/about-narrow.png')
+    page.click('.aboutActions .primary')
     assert not errors, errors
     print('UI tests passed')
     browser.close()
