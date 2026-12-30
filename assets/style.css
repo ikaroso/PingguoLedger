@@ -65,3 +65,4 @@ label input{color:#1b352d;background:#f6f7f2;border-radius:12px;margin-left:14px
 .danger{color:#bf5440;padding:0 10px}
 #toast{position:fixed;bottom:100px;left:50%;transform:translateX(-50%);background:#172f29;color:white;border-radius:24px;padding:10px 20px;display:none}
 #err{color:#ba4333;font-size:13px}
+@media(max-width:360px){strong{font-size:18px;gap:4px}header{padding-inline:12px}#auto{padding:0 8px;gap:5px;font-size:12px}}

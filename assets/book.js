@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id),pad=x=>String(x).padStart(2,'0'),money=n
 const day=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),time=d=>pad(d.getHours())+':'+pad(d.getMinutes())
 const escapeText=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const paths={
- 沐账:'M4 19V5Q4 3 6 3H20V21H6Q4 21 4 19T6 17H20 M9 8H15M9 12H12',
+ 曼波记账:'M4 19V5Q4 3 6 3H20V21H6Q4 21 4 19T6 17H20 M9 8H15M9 12H12',
  统计:'M4 20V12H8V20Z M10 20V4H14V20Z M16 20V8H20V20Z',
  设置:'M12 3L20 6V12Q20 17 12 21Q4 17 4 12V6Z M9 12L11 14L16 9',
  餐饮:'M4 3V9Q7 13 10 9V3 M7 3V21 M18 21V3Q13 5 14 14H18',
@@ -27,13 +27,13 @@ function go(n){tab=n;refresh();window.scrollTo(0,0)}
 function back(){if($('sheet').open){$('sheet').close();return true}if(tab){go(0);return true}return false}
 function refresh(){
  let a=Ledger.enabled(0),b=Ledger.enabled(1)
- $('logo').innerHTML=icon('沐账')+'沐账'
+ $('logo').innerHTML=icon('曼波记账')+'曼波记账'
  $('auto').innerHTML='<i class="dot" style="background:'+(a||b?'#49ad77':'#ecaa5b')+'"></i>'+(a||b?'自动记账已开':'开启自动记账')+icon('设置')
- $('home').innerHTML=icon('沐账')+'账本';$('stats').innerHTML=icon('统计')+'统计'
+ $('home').innerHTML=icon('曼波记账')+'账本';$('stats').innerHTML=icon('统计')+'统计'
  $('home').className=tab===0?'active':'';$('stats').className=tab===1?'active':''
  if(tab===2){
  $('main').innerHTML='<button class="link" onclick="go(0)">‹ 返回账本</button><h2>自动记账</h2>'+
- ['通知识别','付款成功页识别 · 可选'].map((t,i)=>'<div class="box"><div class="row"><h3>'+t+'</h3><button class="link" onclick="Ledger.settings('+i+')">'+((i?b:a)?'已开启 ›':'去开启 ›')+'</button></div><p>'+(i?'在无障碍的已下载服务中选择沐账。授权后可读取微信和支付宝的界面文字，寻找付款成功页。仅在通知不完整时建议开启。':'在通知使用权中允许沐账。系统会授予读取全部通知的权限，应用仅处理微信和支付宝的付款提示。请允许这两个应用显示通知详情。')+'</p></div>').join('')+
+ ['通知识别','付款成功页识别 · 可选'].map((t,i)=>'<div class="box"><div class="row"><h3>'+t+'</h3><button class="link" onclick="Ledger.settings('+i+')">'+((i?b:a)?'已开启 ›':'去开启 ›')+'</button></div><p>'+(i?'在无障碍的已下载服务中选择曼波记账。授权后可读取微信和支付宝的界面文字，寻找付款成功页。仅在通知不完整时建议开启。':'在通知使用权中允许曼波记账。系统会授予读取全部通知的权限，应用仅处理微信和支付宝的付款提示。请允许这两个应用显示通知详情。')+'</p></div>').join('')+
  '<div class="box"><h3>识别范围</h3><p>仅记录能明确识别金额的人民币支出。隐藏金额、红包、转账、退款等请手动记录。相同渠道、金额在 60 秒内会合并，连续付款请核对。</p><h3>完全离线</h3><p>不保存通知和页面原文。账本只存本机，卸载会清空。可随时在系统设置撤销授权。</p></div>';return}
  rows=JSON.parse(Ledger.rows(+month,+shift(1)))
  let out=0,inc=0,groups={},cats={}
@@ -94,3 +94,4 @@ function save(){
  }else $('err').textContent='保存失败，请检查存储空间'
 }
 refresh()
+

@@ -14,7 +14,7 @@ class Rule {
  static final Pattern money=Pattern.compile("[¥￥]\\s*"+num+"(?![0-9.])|(?<![0-9.\\-])"+num+"\\s*元");
  static long parse(String s,boolean page){
    s=s.replaceAll("(?<=\\d),(?=\\d{3}(?:\\D|$))","").trim();
-   if(reject.matcher(s).find()||!paid.matcher(s).find())return 0;
+   if(reject.matcher(s).find()||(!paid.matcher(s).find()&&!s.matches("(?s)^微信支付\\s+你?向.{1,35}付款.*")))return 0;
    if(page && !Pattern.compile("(?m)^(支付成功|付款成功|扣款成功)[！! ]*$").matcher(s).find())return 0;
    Matcher m=money.matcher(s);
    long found=0;

@@ -14,5 +14,6 @@ Push-Location out
 try { Run-Tool "../$b/aapt.exe" add base.apk classes.dex } finally { Pop-Location }
 Run-Tool "$b/zipalign.exe" -f -p 4 out/base.apk out/aligned.apk
 if(!(Test-Path local.jks)){Run-Tool keytool -genkeypair -keystore local.jks -alias muyu -storepass localdev -keypass localdev -keyalg RSA -validity 10000 -dname CN=Muyu}
-Run-Tool java -jar "$b/lib/apksigner.jar" sign --ks local.jks --ks-pass pass:localdev --out Muyu.apk out/aligned.apk
-Run-Tool java -jar "$b/lib/apksigner.jar" verify Muyu.apk
+Run-Tool java -jar "$b/lib/apksigner.jar" sign --ks local.jks --ks-pass pass:localdev --out Manbo.apk out/aligned.apk
+Run-Tool java -jar "$b/lib/apksigner.jar" verify Manbo.apk
+

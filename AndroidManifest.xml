@@ -1,14 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.muyu.ledger" android:versionCode="1" android:versionName="1.0">
 <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
-<application android:label="沐账" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/privacy" android:usesCleartextTraffic="false">
+<application android:label="曼波记账" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/privacy" android:usesCleartextTraffic="false">
 <activity android:name=".Home" android:windowSoftInputMode="adjustResize" android:exported="true">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 </activity>
 <service android:name=".Receipts" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
 <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
 </service>
-<service android:name=".Checkout" android:label="沐账 · 付款成功页识别" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
+<service android:name=".Checkout" android:label="曼波记账 · 付款成功页识别" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
 <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
 <meta-data android:name="android.accessibilityservice" android:resource="@xml/checkout"/>
 </service>
 </application></manifest>
+

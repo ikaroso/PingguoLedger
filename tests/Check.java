@@ -8,6 +8,7 @@ public class Check {
  public static void main(String[] args){
    check("微信支付\n支付凭证 你已向咖啡店付款12.80元",false,1280);
    check("支付宝 支付成功 ¥1,280.09",false,128009);
+   check("微信支付\n你向早餐店付款9.50元",false,950);
    check("付款成功\n￥\n8.00\n完成",true,800);
    check("支付成功\n32.6 元",true,3260);
    check("支付成功 12元 退款12元",false,0);
