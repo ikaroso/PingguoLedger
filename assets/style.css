@@ -78,5 +78,12 @@ label select,#search{padding:12px;border-radius:14px;background:#f6f7f2;flex:1;m
 .event{margin-bottom:8px;padding:14px 18px}
 .event h3{font-size:15px;margin-top:4px}
 .bill span{min-width:0}
+.bill{touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.bill:active{transform:none;background:#f2f7f2}
+.removal{text-align:center;overflow-wrap:anywhere;padding:8px 0}
+.removal b{display:block;font-size:30px;margin:12px 0}
+.removal .row{margin-top:18px}
+.removal button{flex:1;border-radius:24px;background:#eef2ee;min-height:48px;font-weight:bold}
+.removal #delete{background:#b94134;color:white}
 .bill b{font-size:clamp(13px,4vw,17px)}
 @media(max-width:360px){.list{padding-inline:10px}.bill{gap:7px}.ic{width:34px;height:34px}.tools button{font-size:13px}strong{font-size:16px}}

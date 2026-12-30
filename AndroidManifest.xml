@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.muyu.ledger" android:versionCode="4" android:versionName="1.1.2">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.muyu.ledger" android:versionCode="5" android:versionName="1.1.3">
 <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
 <application android:label="曼波记账" android:icon="@mipmap/manbo" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/privacy" android:usesCleartextTraffic="false">
 <activity android:name=".Home" android:windowSoftInputMode="adjustResize" android:exported="true">

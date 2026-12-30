@@ -77,13 +77,61 @@ function choose(s,c){
  $('cats').innerHTML=list.map((k,i)=>'<button class="'+(category===k?'active':'')+'" onclick="choose(sign,this.textContent)">'+icon(k)+k+'</button>').join('')
 }
 function done(msg){
- back();go(0);clearTimeout(timer);$('toast').textContent=msg;$('toast').style.display='block'
+ back();go(0);toast(msg)
+}
+function toast(msg){
+ clearTimeout(timer);$('toast').textContent=msg;$('toast').style.display='block'
  timer=setTimeout(()=>$('toast').style.display='none',1500)
 }
 function removeBill(){
  if($('delete').textContent==='删除'){$('delete').textContent='确认删除';return}
- if(Ledger.remove(current[0]))done('已删除')
+ if(Ledger.remove(current[0])){
+   back();refresh();toast('已删除')
+ }else $('err').textContent='删除失败，请刷新后重试'
 }
+function confirmRemoval(id){
+ const row=rows.find(r=>r[0]===id)
+ if(!row||$('sheet').open)return
+ current=row
+ const [,n,c,note,src,t]=row,d=new Date(t)
+ $('form').innerHTML='<section class="removal"><h3>删除这笔'+(n<0?'支出':'收入')+'？</h3>'+
+   '<b>¥ '+money(Math.abs(n))+'</b><div>'+escapeText(c)+(note?' · '+escapeText(note):'')+'</div>'+
+   '<p>'+day(d)+' '+time(d)+' · '+src+'<br>删除后无法恢复。</p><p id="err"></p>'+
+   '<div class="row"><button id="keep" autofocus onclick="back()">取消</button>'+
+   '<button id="delete" onclick="removeBill()">确认删除</button></div></section>'
+ $('sheet').showModal()
+}
+let press=null,blockClick=false
+function cancelPress(){
+ if(press)clearTimeout(press.timer)
+ press=null
+}
+document.addEventListener('pointerdown',e=>{
+ cancelPress()
+ blockClick=false
+ const bill=e.target.closest('.bill')
+ if(!bill||!e.isPrimary||e.button!==0)return
+ bill.setPointerCapture(e.pointerId)
+ press={id:e.pointerId,x:e.clientX,y:e.clientY,timer:setTimeout(()=>{
+   if(bill.isConnected&&!document.hidden){
+     blockClick=true
+     confirmRemoval(Number(bill.dataset.id))
+   }
+   cancelPress()
+ },550)}
+})
+document.addEventListener('pointermove',e=>{
+ if(press&&press.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10){
+   blockClick=true
+   cancelPress()
+ }
+})
+for(const name of ['pointerup','pointercancel','scroll','visibilitychange'])document.addEventListener(name,cancelPress,true)
+window.addEventListener('blur',cancelPress)
+document.addEventListener('contextmenu',e=>{if(e.target.closest('.bill'))e.preventDefault()})
+document.addEventListener('click',e=>{
+ if(blockClick&&e.detail){e.preventDefault();e.stopImmediatePropagation();blockClick=false}
+},true)
 function save(){
  let val=$('value').value.trim(),t=new Date($('stamp').value)
  if(!/^\d{1,7}(\.\d{1,2})?$/.test(val)||Number(val)<=0){$('err').textContent='请输入大于 0 的金额，最多两位小数';return}
