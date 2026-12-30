@@ -8,7 +8,7 @@ with sync_playwright() as driver:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""let data=[],seq=0; window.Ledger={
       inbox:()=>0,prompts:()=>true,overlay:()=>false,
-      appInfo:()=>JSON.stringify(['1.7.1',23,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['1.7.2',24,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
       review:()=>true,delay:()=>200,timeout:()=>0,
@@ -79,6 +79,9 @@ with sync_playwright() as driver:
     page.click('#delete')
     page.wait_for_selector('.empty')
     page.click('.add')
+    assert not page.inner_text('#suggestion').strip()
+    assert '根据备注自动分类' not in page.inner_text('#form')
+    page.screenshot(path='out/add-clean.png')
     page.fill('#note','200 山姆')
     assert page.input_value('#value')=='200'
     assert '购物' in page.inner_text('#suggestion')
@@ -124,7 +127,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','1.7.1','Build 23','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','1.7.2','Build 24','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')

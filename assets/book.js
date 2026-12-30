@@ -137,8 +137,7 @@ function infer(fill){
  if(!locked)category=guess
  const parent=category.split('·')[0]
  for(const node of $('cats').children)node.className=node.textContent===parent?'active':''
- $('suggestion').innerHTML='<small>'+(locked?'已选 · '+escapeText(category):memo&&guess!=='其他'?'自动分类 · '+escapeText(category):'根据备注自动分类，也可以点选')+'</small>'+
-   (locked?'<button class="link" onclick="locked=false;infer(false)">恢复自动</button>':'')
+ $('suggestion').innerHTML=locked?'<small>已选 · '+escapeText(category)+'</small><button class="link" onclick="locked=false;infer(false)">恢复自动</button>':memo&&guess!=='其他'?'<small>自动分类 · '+escapeText(category)+'</small>':''
 }
 function choose(s,c){
  sign=s

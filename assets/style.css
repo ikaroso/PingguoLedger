@@ -83,7 +83,7 @@ dialog::backdrop{background:var(--backdrop);backdrop-filter:blur(2px)}
 .amount{font-size:32px;font-weight:700;display:flex;align-items:center;border-bottom:1.5px solid var(--line);margin:10px 0 12px;padding-bottom:2px}
 input{width:100%;padding:11px 12px;min-width:0;outline-color:var(--input-focus)}
 .amount input{font-size:36px;font-weight:700;outline:0}
-.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0 10px}
 .grid button{flex-direction:column;gap:5px;border-radius:15px;padding:11px 0;background:var(--surface-soft);font-size:12.5px;border:1px solid transparent}
 .grid button svg{color:var(--tone,var(--ink));width:21px;height:21px}
 .grid .active{background:var(--green-soft);border-color:var(--green);color:var(--green-ink);font-weight:700}
@@ -115,7 +115,7 @@ label select{padding:11px 12px;border-radius:12px;background:var(--surface-soft)
 .removal .row{margin-top:18px}
 .removal button{flex:1;border-radius:24px;background:var(--surface-soft);min-height:48px;font-weight:700}
 .removal #delete{background:var(--danger);color:#fff}
-#suggestion{min-height:34px;margin-bottom:6px}
+#suggestion{margin:4px 0 0}#suggestion:empty{display:none}
 #suggestion small{color:var(--green)}
 #suggestion button{font-size:13px;min-height:34px}
 .modes{margin:12px 0}
