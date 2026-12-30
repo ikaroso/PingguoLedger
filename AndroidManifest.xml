@@ -1,6 +1,6 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.muyu.ledger" android:versionCode="1" android:versionName="1.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.muyu.ledger" android:versionCode="3" android:versionName="1.1.1">
 <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
-<application android:label="曼波记账" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/privacy" android:usesCleartextTraffic="false">
+<application android:label="曼波记账" android:icon="@mipmap/manbo" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/privacy" android:usesCleartextTraffic="false">
 <activity android:name=".Home" android:windowSoftInputMode="adjustResize" android:exported="true">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 </activity>

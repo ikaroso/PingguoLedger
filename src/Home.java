@@ -37,6 +37,12 @@ public class Home extends Activity {
  public void onBackPressed(){web.evaluateJavascript("window.back && back()",r->{if(!"true".equals(r))moveTaskToBack(true);});}
  protected void onDestroy(){web.destroy();super.onDestroy();}
  public class Bridge {
+   @JavascriptInterface public String simulate(int channel,int mode,String amount){
+     Rule.Result r=Rule.simulate(channel,mode,amount);
+     return new org.json.JSONArray().put(r.cents).put(r.reason).put(r.category).toString();
+   }
+   @JavascriptInterface public String diagnostics(){return Diagnostics.read();}
+   @JavascriptInterface public void clearDiagnostics(){Diagnostics.clear();}
    @JavascriptInterface public String rows(long start,long end){return book.list(start,end);}
    @JavascriptInterface public boolean save(long id,long cents,String cat,String note,long time){
      try{return book.save(id,cents,cat,note,"手动",time);}catch(Exception e){return false;}

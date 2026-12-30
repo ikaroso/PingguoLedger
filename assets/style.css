@@ -66,3 +66,17 @@ label input{color:#1b352d;background:#f6f7f2;border-radius:12px;margin-left:14px
 #toast{position:fixed;bottom:100px;left:50%;transform:translateX(-50%);background:#172f29;color:white;border-radius:24px;padding:10px 20px;display:none}
 #err{color:#ba4333;font-size:13px}
 @media(max-width:360px){strong{font-size:18px;gap:4px}header{padding-inline:12px}#auto{padding:0 8px;gap:5px;font-size:12px}}
+.tools{display:flex;gap:10px;margin-bottom:16px}
+.tools button{flex:1;background:#dcefdc;color:#185643;font-weight:bold;min-height:58px;border-radius:18px}
+.tools button+button{background:#ffedce;color:#805320}
+label select,#search{padding:12px;border-radius:14px;background:#f6f7f2;flex:1;margin-left:14px}
+#search{background:white;margin:0 0 10px;padding:12px 16px}
+.more{margin:auto}
+.wide{width:100%;margin-top:18px}
+#report{background:#e0f1dc}
+#report h2{margin:10px 0}
+.event{margin-bottom:8px;padding:14px 18px}
+.event h3{font-size:15px;margin-top:4px}
+.bill span{min-width:0}
+.bill b{font-size:clamp(13px,4vw,17px)}
+@media(max-width:360px){.list{padding-inline:10px}.bill{gap:7px}.ic{width:34px;height:34px}.tools button{font-size:13px}strong{font-size:16px}}

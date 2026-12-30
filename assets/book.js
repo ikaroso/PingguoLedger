@@ -22,25 +22,27 @@ const empty='<div class="box empty"><svg viewBox="0 0 110 92"><ellipse cx="54" c
 let tab=0,month=new Date(),rows=[],timer
 month.setDate(1);month.setHours(0,0,0,0)
 const shift=n=>new Date(month.getFullYear(),month.getMonth()+n,1)
-function move(n){month=shift(n);refresh()}
-function go(n){tab=n;refresh();window.scrollTo(0,0)}
-function back(){if($('sheet').open){$('sheet').close();return true}if(tab){go(0);return true}return false}
+function move(n){limit=50;month=shift(n);refresh()}
+function go(n){limit=50;query='';tab=n;refresh();window.scrollTo(0,0)}
+function back(){if($('sheet').open){$('sheet').close();return true}if(tab){go(tab>=3?2:0);return true}return false}
 function refresh(){
  let a=Ledger.enabled(0),b=Ledger.enabled(1)
- $('logo').innerHTML=icon('曼波记账')+'曼波记账'
+ $('logo').innerHTML='<img width="36" height="36" style="border-radius:12px" src="coin.webp">曼波记账'
  $('auto').innerHTML='<i class="dot" style="background:'+(a||b?'#49ad77':'#ecaa5b')+'"></i>'+(a||b?'自动记账已开':'开启自动记账')+icon('设置')
  $('home').innerHTML=icon('曼波记账')+'账本';$('stats').innerHTML=icon('统计')+'统计'
  $('home').className=tab===0?'active':'';$('stats').className=tab===1?'active':''
+ if(tab===3){simulation();return}
+ if(tab===4){diagnosis(a,b);return}
  if(tab===2){
- $('main').innerHTML='<button class="link" onclick="go(0)">‹ 返回账本</button><h2>自动记账</h2>'+
+ $('main').innerHTML='<button class="link" onclick="go(0)">‹ 返回账本</button><h2>自动记账</h2><div class="tools"><button onclick="go(3)">模拟付款测试 ›</button><button onclick="go(4)">识别诊断 ›</button></div>'+
  ['通知识别','付款成功页识别 · 可选'].map((t,i)=>'<div class="box"><div class="row"><h3>'+t+'</h3><button class="link" onclick="Ledger.settings('+i+')">'+((i?b:a)?'已开启 ›':'去开启 ›')+'</button></div><p>'+(i?'在无障碍的已下载服务中选择曼波记账。授权后可读取微信和支付宝的界面文字，寻找付款成功页。仅在通知不完整时建议开启。':'在通知使用权中允许曼波记账。系统会授予读取全部通知的权限，应用仅处理微信和支付宝的付款提示。请允许这两个应用显示通知详情。')+'</p></div>').join('')+
  '<div class="box"><h3>识别范围</h3><p>仅记录能明确识别金额的人民币支出。隐藏金额、红包、转账、退款等请手动记录。相同渠道、金额在 60 秒内会合并，连续付款请核对。</p><h3>完全离线</h3><p>不保存通知和页面原文。账本只存本机，卸载会清空。可随时在系统设置撤销授权。</p></div>';return}
  rows=JSON.parse(Ledger.rows(+month,+shift(1)))
- let out=0,inc=0,groups={},cats={}
+ let out=0,inc=0,cats={}
  for(let r of rows){
  let [,n,c,,,t]=r
  if(n>0)inc+=n;else{out-=n;cats[c]=(cats[c]||0)-n}
- let k=day(new Date(t));(groups[k]||(groups[k]=[])).push(r)
+
  }
  let options=''
  for(let i=-24;i<=12;i++){let d=shift(i);options+='<option value="'+i+'" '+(i===0?'selected':'')+'>'+d.getFullYear()+'年 '+(d.getMonth()+1)+'月</option>'}
@@ -50,15 +52,12 @@ function refresh(){
  if(!out)html+='<div class="box">本月暂无支出</div>'
  else html+='<div class="box">'+Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([c,n])=>'<div class="row"><h3>'+escapeText(c)+'　<small>'+(100*n/out).toFixed(1)+'%</small></h3><b>¥ '+money(n)+'</b></div><div class="bar"><div style="width:'+100*n/out+'%"></div></div>').join('')+'</div>'
  }else{
- html+='<div class="row"><h2>收支明细</h2><small>共 '+rows.length+' 笔</small></div>'
- if(!rows.length)html+=empty
- for(let [k,list] of Object.entries(groups)){
- let sum=list.reduce((s,r)=>s+Math.min(0,r[1]),0)
- html+='<div class="row day">'+(k===day(new Date())?'今天 · ':'')+k.slice(5).replace('-','月')+'日<span>支出 '+money(-sum)+'</span></div><div class="box list">'
- for(let [id,n,c,note,src,t] of list)html+='<button class="bill" onclick="edit('+id+')"><i class="ic">'+icon(c)+'</i><span>'+escapeText(note||c)+'<small>'+time(new Date(t))+' · '+src+(note?' · '+escapeText(c):'')+'</small></span><b class="'+(n>0?'income':'')+'">'+(n>0?'+':'−')+money(Math.abs(n))+'</b></button>'
- html+='</div>'
- }}
+ html+='<div class="row"><h2>收支明细</h2><small id="count"></small></div>'
+ if(rows.length)html+='<input type="search" id="search" placeholder="搜索备注、分类、渠道或金额" maxlength="80" oninput="filterRows(this.value)">'
+ html+='<div id="results"></div>'
+ }
  $('main').innerHTML=html
+ if(!tab){if($('search'))$('search').value=query;renderRows()}
 }
 let current,sign,category
 function edit(id){

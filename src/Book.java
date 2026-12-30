@@ -17,10 +17,19 @@ class Book extends SQLiteOpenHelper {
    db.execSQL("CREATE TABLE recent(source TEXT, cents INTEGER, seen INTEGER)");
  }
  public void onUpgrade(SQLiteDatabase db,int a,int b){}
- synchronized void capture(String source,String text,boolean page){
-   if(source==null || text.length()>5000)return;
-   long cents=Rule.parse(text,page);
-   if(cents<=0)return;
+ private final java.util.concurrent.ExecutorService writer=java.util.concurrent.Executors.newSingleThreadExecutor();
+ void capture(String source,Rule.Result result,boolean page){
+   if(result.cents<=0){Diagnostics.log(source,page,result.reason);return;}
+   writer.execute(()->writeCapture(source,result,page));
+ }
+ private synchronized void writeCapture(String source,Rule.Result result,boolean page){
+   try{
+     Diagnostics.log(source,page,record(source,result)?"已自动记账":"60 秒内同渠道同金额，已合并");
+   }catch(SQLiteException e){Diagnostics.log(source,page,"写入失败，请检查存储空间");}
+ }
+ private boolean record(String source,Rule.Result result){
+   long cents=result.cents;
+   boolean fresh;
    long now=System.currentTimeMillis();
    SQLiteDatabase db=getWritableDatabase();
    db.beginTransaction();
@@ -28,12 +37,14 @@ class Book extends SQLiteOpenHelper {
      db.delete("recent","seen<? OR seen>?",new String[]{""+(now-60000),""+now});
      String[] args={source,""+cents};
      try(Cursor c=db.rawQuery("SELECT 1 FROM recent WHERE source=? AND cents=?",args)){
-       if(!c.moveToFirst())save(0,-cents,Rule.category(text),"",source,now);
+       fresh=!c.moveToFirst();
+       if(fresh)save(0,-cents,result.category,"",source,now);
      }
      db.delete("recent","source=? AND cents=?",args);
      db.execSQL("INSERT INTO recent VALUES(?,?,?)",new Object[]{source,cents,now});
      db.setTransactionSuccessful();
    }finally{db.endTransaction();}
+   return fresh;
  }
  synchronized boolean save(long id,long cents,String category,String note,String source,long stamp){
    if(cents==0||cents>999999999||cents< -999999999||category.length()>12||note.length()>80||stamp<0)return false;
