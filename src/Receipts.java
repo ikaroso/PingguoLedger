@@ -41,8 +41,14 @@ public class Receipts extends NotificationListenerService {
        if(!"交易提醒".contentEquals(a.extras.getCharSequence(Notification.EXTRA_TITLE,"")))continue;
        Rule.Result result=parse(a,"支付宝");
        if(result.cents<=0)continue;
-       if(wanted==stamp&&amount==result.cents)
+       if(wanted==stamp&&amount==result.cents){
+         if(Prompt.review()){
+           if(book.hasBill(stamp,amount))return "已有相似账单，未重复写入";
+           book.capture("支付宝",result,false,stamp,item.getKey().hashCode());
+           return "已提交核对，请查看待确认列表";
+         }
          return book.recover(stamp,result)?"已补记":"已有相似账单，未重复写入";
+       }
        if(wanted==0&&!book.hasBill(stamp,result.cents))
          rows.put(new org.json.JSONArray().put(stamp).put(result.cents).put(result.category));
      }

@@ -74,7 +74,7 @@ function checkPending(){
  const list=JSON.parse(raw)
  panel.innerHTML=list.length?list.map(([stamp,n,c])=>{
    const d=new Date(stamp)
-   return '<div class="row"><div><b>¥ '+money(n)+' · <span>'+escapeText(c)+'</span></b><br><small>'+day(d)+' '+time(d)+'</small></div><button class="link" onclick="recoverBill('+stamp+','+n+',this)">补记</button></div>'
+   return '<div class="row"><div><b>¥ '+money(n)+' · <span>'+escapeText(c)+'</span></b><br><small>'+day(d)+' '+time(d)+'</small></div><button class="link" onclick="recoverBill('+stamp+','+n+',this)">'+(Ledger.review()?'待确认':'补记')+'</button></div>'
  }).join(''):'<p>未找到待补记的交易提醒。已清除的通知请手动补记。</p>'
 }
 function recoverBill(stamp,n,button){
