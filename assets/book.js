@@ -16,7 +16,7 @@ const paths={
  工资:'M4 7H20V20H4ZM9 7V4H15V7M4 12H20M12 11V14',
  奖金:'M3 9H21V13H3ZM5 13V21H19V13M12 21V9C1 9 8 -2 12 9C16 -2 23 9 12 9',
  兼职:'M3 4H21V17H3ZM8 21H16M12 17V21'}
-const icon=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[k]+'"/></svg>'
+const icon=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[k.split('·')[0]]+'"/></svg>'
 const art='<svg class="art" viewBox="0 0 340 220" preserveAspectRatio="none"><defs><linearGradient id="h"><stop stop-color="#115647"/><stop offset="1" stop-color="#277664"/></linearGradient></defs><path fill="url(#h)" d="M0 0H340V220H0Z"/><circle cx="277" cy="60" r="25" fill="#ffda92"/><path fill="#75aa86" d="M164 147Q234 109 260 80T340 37V220H164Z"/><path fill="#438971" d="M100 158Q160 153 214 102T340 120V220H100Z"/><path fill="#226755" d="M130 156Q189 131 236 127T340 72V220H130Z"/><path fill="#104f43" d="M0 130Q92 90 183 131T340 115V220H0Z"/><path fill="none" stroke="#e8f1d4" stroke-linecap="round" d="M220 52q5 -1 7 3q1 -5 6 -6M239 34q4 0 6 3q1 -4 5 -4"/></svg>'
 const empty='<div class="box empty"><svg viewBox="0 0 110 92"><ellipse cx="54" cy="76" rx="44" ry="7" fill="#e5f1e8"/><g transform="rotate(-9 50 45)"><rect x="26" y="13" width="53" height="65" rx="8" fill="#347762"/><rect x="30" y="11" width="49" height="62" rx="7" fill="#d6f0bc" stroke="#347762" stroke-width="2"/><path stroke="#347762" stroke-width="3" stroke-linecap="round" d="M41 29H66M41 39H56"/></g><circle cx="79" cy="60" r="16" fill="#ffdf96" stroke="#d2a15b" stroke-width="2"/><path stroke="#a27136" stroke-width="2" fill="none" d="M73 52L79 59L85 52M79 59V69M73 60H85M73 64H85"/></svg><h3>这个月还没有记录</h3><p>点下方「记一笔」，记下第一笔收支</p></div>'
 let tab=0,month=new Date(),rows=[],timer
@@ -43,7 +43,7 @@ function refresh(){
  let out=0,inc=0,cats={}
  for(let r of rows){
  let [,n,c,,,t]=r
- if(n>0)inc+=n;else{out-=n;cats[c]=(cats[c]||0)-n}
+ if(n>0)inc+=n;else{const parent=c.split('·')[0];out-=n;cats[parent]=(cats[parent]||0)-n}
 
  }
  let options=''
@@ -62,22 +62,53 @@ function refresh(){
  $('main').innerHTML=html
  if(!tab){if($('search'))$('search').value=query;renderRows()}
 }
-let current,sign,category
+let current,sign,category,locked,autoAmount
 function edit(id){
  current=rows.find(r=>r[0]===id)
  let now=new Date(),d=current?new Date(current[5]):day(now).slice(0,7)===day(month).slice(0,7)?now:new Date(+month+43200000)
- $('form').innerHTML='<div class="row"><div class="tabs"><button id="minus" onclick="choose(-1)">支出</button><button id="plus" onclick="choose(1)">收入</button></div><button onclick="back()">取消</button></div><div class="amount">¥<input inputmode="decimal" id="value" maxlength="10" placeholder="0.00"></div><div class="grid" id="cats"></div><label>时间<input type="datetime-local" id="stamp"></label><label>备注<input maxlength="80" id="note" placeholder="选填，例如午餐"></label><p id="err"></p><div class="row">'+(id?'<button class="danger" id="delete" onclick="removeBill()">删除</button>':'')+'<button class="primary" onclick="save()">保存</button></div>'
+ $('form').innerHTML='<div class="row"><div class="tabs"><button id="minus" onclick="choose(-1)">支出</button><button id="plus" onclick="choose(1)">收入</button></div><button onclick="back()">取消</button></div><div class="amount">¥<input inputmode="decimal" id="value" maxlength="10" placeholder="0.00"></div><label>备注<input maxlength="80" id="note" placeholder="商家或一句话，如 200 山姆"></label><div id="suggestion" class="row"></div><div class="grid" id="cats"></div><label>时间<input type="datetime-local" id="stamp"></label><p id="err"></p><div class="row">'+(id?'<button class="danger" id="delete" onclick="removeBill()">删除</button>':'')+'<button class="primary" onclick="save()">保存</button></div>'
  $('stamp').value=day(d)+'T'+time(d)
  if(current){$('value').value=money(Math.abs(current[1]));$('note').value=current[3]}
+ autoAmount=false
+ $('value').oninput=()=>{autoAmount=false}
+ $('note').oninput=()=>infer(true)
+ $('stamp').oninput=()=>infer(false)
  choose(current?Math.sign(current[1]):-1,current&&current[2])
  $('sheet').showModal();$('value').focus()
 }
+function quickNote(){
+ const raw=$('note').value.trim()
+ if(current)return {memo:raw}
+ const first=raw.match(/^(?:[¥￥]\s*)?(\d{1,7}(?:\.\d{1,2})?)(?:\s+|元\s*)(.+)$/)
+ const last=raw.match(/^(.+?)\s+(?:[¥￥]\s*)?(\d{1,7}(?:\.\d{1,2})?)元?$/)
+ if(first&&last)return {memo:raw}
+ if(first&&!/^\d+$/.test(first[2]))return {amount:first[1],memo:first[2].trim()}
+ if(last&&!/^\d+$/.test(last[1]))return {amount:last[2],memo:last[1].trim()}
+ return {memo:raw}
+}
+function infer(fill){
+ const parsed=quickNote(),value=$('value')
+ if(fill&&(!value.value||autoAmount)){
+   value.value=parsed.amount||''
+   autoAmount=!!parsed.amount
+ }
+ const memo=autoAmount?parsed.memo:$('note').value.trim()
+ const hour=new Date($('stamp').value).getHours()
+ const guess=memo?Ledger.suggest(memo,Number.isFinite(hour)?hour:-1,sign>0):'其他'
+ if(!locked)category=guess
+ const parent=category.split('·')[0]
+ for(const node of $('cats').children)node.className=node.textContent===parent?'active':''
+ $('suggestion').innerHTML='<small>'+(locked?'已选 · '+escapeText(category):memo&&guess!=='其他'?'自动分类 · '+escapeText(category):'根据备注自动分类，也可以点选')+'</small>'+
+   (locked?'<button class="link" onclick="locked=false;infer(false)">恢复自动</button>':'')
+}
 function choose(s,c){
  sign=s
- let list=s<0?['餐饮','交通','购物','居家','娱乐','医疗','学习','其他']:['工资','奖金','兼职','其他']
- category=c||list[0]
+ locked=!!c
+ category=c||'其他'
+ const list=s<0?['餐饮','交通','购物','居家','娱乐','医疗','学习','其他']:['工资','奖金','兼职','其他']
  $('minus').className=s<0?'active':'';$('plus').className=s>0?'active':''
- $('cats').innerHTML=list.map((k,i)=>'<button class="'+(category===k?'active':'')+'" onclick="choose(sign,this.textContent)">'+icon(k)+k+'</button>').join('')
+ $('cats').innerHTML=list.map(k=>'<button onclick="choose(sign,this.textContent)">'+icon(k)+k+'</button>').join('')
+ infer(false)
 }
 function done(msg){
  back();go(0);toast(msg)
@@ -139,7 +170,7 @@ function save(){
  let val=$('value').value.trim(),t=new Date($('stamp').value)
  if(!/^\d{1,7}(\.\d{1,2})?$/.test(val)||Number(val)<=0){$('err').textContent='请输入大于 0 的金额，最多两位小数';return}
  if(!isFinite(+t)||t.getFullYear()<1970||t.getFullYear()>9999){$('err').textContent='请检查日期和时间';return}
- if(Ledger.save(current?current[0]:0,sign*Math.round(Number(val)*100),category,$('note').value.trim(),+t)){
+ if(Ledger.save(current?current[0]:0,sign*Math.round(Number(val)*100),category,autoAmount?quickNote().memo:$('note').value.trim(),+t)){
  month=new Date(t.getFullYear(),t.getMonth(),1);done('已保存')
  }else $('err').textContent='保存失败，请检查存储空间'
 }

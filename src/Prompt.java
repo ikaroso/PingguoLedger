@@ -27,6 +27,13 @@ final class Prompt {
    if(dialog!=null&&dialog.getOwnerActivity()==h)dialog.dismiss();
  }
  static void later(){main.postDelayed(()->{refresh();show(false,false);},4200);}
+ private static String previewSource="微信";
+ private static final Runnable previewTask=()->show(true,true);
+ static void previewLater(Context c,int channel){
+   previewSource=channel==0?"微信":"支付宝";
+   init(c);main.removeCallbacks(previewTask);
+   if(enabled(app))main.postDelayed(previewTask,4200);
+ }
  static void refresh(){
    if(foreground!=null)foreground.web.evaluateJavascript("window.refresh && refresh()",null);
  }
@@ -42,11 +49,11 @@ final class Prompt {
  }
  static void show(boolean manual,boolean preview){
    if(app==null||dialog!=null||(!manual&&!enabled(app)))return;
-   Home home=foreground;
+   Home home=preview&&Settings.canDrawOverlays(app)?null:foreground;
    if(home==null&&(!Settings.canDrawOverlays(app)||app.getSystemService(KeyguardManager.class).isDeviceLocked()
        ||!app.getSystemService(PowerManager.class).isInteractive()))return;
    Book book=Book.of(app);
-   Book.Item item=preview?new Book.Item(-1,"微信",System.currentTimeMillis()):book.next();
+   Book.Item item=preview?new Book.Item(-1,previewSource,System.currentTimeMillis()):book.next();
    if(item==null){
      if(manual)Toast.makeText(app,"暂无可处理的记录，请稍后再试",Toast.LENGTH_SHORT).show();
      return;
@@ -72,12 +79,23 @@ final class Prompt {
    form.addView(value);
    Spinner category=new Spinner(themed);
    ArrayAdapter<String> adapter=new ArrayAdapter<>(themed,android.R.layout.simple_spinner_item,
-     new String[]{"其他","餐饮","交通","购物","居家","娱乐","医疗","学习"});
+     new String[]{"自动分类","餐饮","交通","购物","居家","娱乐","医疗","学习","其他"});
    adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
    category.setAdapter(adapter);form.addView(category,-1,dp*2);
    EditText note=new EditText(themed);
    note.setHint("备注（选填）");note.setSingleLine();note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
    form.addView(note);
+   Calendar when=Calendar.getInstance();when.setTimeInMillis(item.stamp);
+   TextView hint=new TextView(themed);
+   hint.setTextColor(0xff135e4d);form.addView(hint);
+   note.addTextChangedListener(new android.text.TextWatcher(){
+     public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+     public void onTextChanged(CharSequence s,int start,int before,int count){}
+     public void afterTextChanged(android.text.Editable text){
+       String guess=Smart.classify(text.toString(),when.get(Calendar.HOUR_OF_DAY),false);
+       hint.setText(text.length()==0?"":"备注建议 · "+guess);
+     }
+   });
    ScrollView scroll=new ScrollView(themed);scroll.addView(form);
    AlertDialog d=builder.setTitle("曼波记账 · "+(preview?"模拟补记":"补记支出")).setView(scroll)
      .setNegativeButton("稍后",null).setNeutralButton("忽略",null).setPositiveButton(preview?"关闭预览":"保存",null).create();
@@ -87,7 +105,7 @@ final class Prompt {
    d.setOnDismissListener(x->{if(dialog==d){dialog=null;showing=0;}});
    try{d.show();}catch(RuntimeException e){Diagnostics.log(item.source,false,"小窗不可用，请打开账本补记");return;}
    dialog=d;showing=item.id;
-   if(home==null)main.postDelayed(()->{if(dialog==d)d.dismiss();},60000);
+   if(home==null)main.postDelayed(()->{if(dialog==d)d.dismiss();},preview?20000:60000);
    for(int which:new int[]{-1,-2,-3})d.getButton(which).setTextColor(0xff135e4d);
    if(preview)return;
    d.getButton(-3).setOnClickListener(v->finish(d,book,item,0,"",""));
@@ -96,7 +114,9 @@ final class Prompt {
      if(!raw.matches("[0-9]{1,7}(\\.[0-9]{1,2})?")||new BigDecimal(raw).signum()<=0){
        value.setError("请输入正数，最多两位小数");return;
      }
-     finish(d,book,item,new BigDecimal(raw).movePointRight(2).longValueExact(),category.getSelectedItem().toString(),note.getText().toString().trim());
+     String memo=note.getText().toString().trim();
+     String chosen=category.getSelectedItemPosition()==0?Smart.classify(memo,when.get(Calendar.HOUR_OF_DAY),false):category.getSelectedItem().toString();
+     finish(d,book,item,new BigDecimal(raw).movePointRight(2).longValueExact(),chosen,memo);
    });
  }
  private static void finish(AlertDialog d,Book book,Book.Item item,long cents,String category,String note){

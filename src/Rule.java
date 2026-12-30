@@ -33,15 +33,18 @@ class Rule {
  static final Pattern voucher=Pattern.compile("^(?:微信)?(?:支付|付款)凭证(?:$|[：:，\\s].*)",Pattern.DOTALL);
  static Result uncertain(String reason){return new Result(0,reason,"",true);}
  static Result notification(String src,String title,String body,boolean message){
-   title=title.trim();body=body.trim();
+   title=title.trim();body=java.text.Normalizer.normalize(body,java.text.Normalizer.Form.NFKC).trim();
+   if("微信".equals(src)&&"微信".equals(title)&&body.matches("^微信支付[:：]\\s*(?:微信)?(?:支付|付款)凭证\\s*$")){
+     return uncertain("微信支付凭证无金额");
+   }
    boolean wx="微信".equals(src);
    if(!(wx?title.matches("微信支付|微信支付凭证|微信支付\\s*[-·]\\s*支付成功"):
         "支付宝".equals(src)&&title.matches("交易提醒|支付宝|支付宝支付助手|支付成功|付款成功|支出提醒|支付宝通知")))
      return new Result("非支付来源标题，已忽略");
-   if(message&&!title.matches("微信支付|微信支付凭证|支付宝支付助手"))return new Result("聊天消息，已忽略");
+   if(message&&!title.matches("微信支付|微信支付凭证|支付宝支付助手|交易提醒"))return new Result("聊天消息，已忽略");
    if(body.length()>5000||reject.matcher(body).find()||invalid.matcher(body).find())
      return new Result("未确认支出，已忽略");
-   if("支付宝".equals(src)&&"交易提醒".equals(title.trim())&&body.length()<=5000){
+   if(!wx&&title.matches("交易提醒|支付宝|支付宝支付助手|支出提醒|支付宝通知")){
      Matcher m=expense.matcher(body.trim());
      if(m.find()){
        if(reject.matcher(body).find()||body.contains("已取消")||body.contains("待确认")||body.contains("尚未完成"))
@@ -59,7 +62,11 @@ class Rule {
        (wx&&voucher.matcher(body).matches())||title.matches("支付成功|付款成功|微信支付凭证|微信支付\\s*[-·]\\s*支付成功");
    if(!evidence)return new Result("缺少明确的付款凭证，已忽略");
    if(hidden.matcher(body).find())return uncertain("金额已隐藏");
-   if(body.matches("(?s).*(优惠券|话费券|代金券|立减|返现|余额|积分|领\\s*\\d+元|元券).*"))return new Result("含优惠或余额，无法确认支出");
+   if(body.matches("(?s).*(优惠券|话费券|代金券|立减|返现|余额|积分|领\\s*\\d+元|元券).*")){
+     if(completed.matcher(body).find()&&body.matches("(?s).*(?:成功|已付款|已支付)[\\s:：,，]*(?:实付|支付金额)?[\\s:：]*[¥￥]?\\d+(?:\\.\\d{1,2})?元.*"))
+       return uncertain("有优惠或余额，请确认实际支出");
+     return new Result("含优惠或余额，无法确认支出");
+   }
    Result parsed=inspect(title+"\n"+body,false);
    if(parsed.cents>0)return parsed;
    return uncertain(parsed.reason);
@@ -85,6 +92,7 @@ class Rule {
    if(!amount.matches("[0-9]{1,7}(\\.[0-9]{1,2})?"))return new Result("金额格式有误");
    String src=channel==0?"微信":"支付宝";
    if(channel==1&&mode==0)return notification(src,"交易提醒","你有一笔"+amount+"元的支出，点击领3元话费券。确认收货后查看订单。",false);
+   if(channel==0&&mode==3)return notification(src,"微信支付","支付凭证",true);
    if(mode==1)return inspect((channel==0?"支付成功":"付款成功")+"\n地铁\n￥"+amount+"\n完成",true);
    String body=mode==2?"退款成功 "+amount+"元":mode==3?"支付成功 金额已隐藏":
       mode==4?"支付成功 "+amount+"元 优惠 "+(new BigDecimal(amount).compareTo(new BigDecimal("0.01"))==0?"0.02":"0.01")+"元":

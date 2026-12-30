@@ -11,6 +11,19 @@ public class Check {
    n++;
  }
  public static void main(String[] args){
+   for(String[] t:new String[][]{
+     {"山姆","购物"},{"200 山姆","购物"},{"晚饭吃肯德基","餐饮·晚餐"},{"地铁","交通"},
+     {"瑞幸咖啡","餐饮·饮品甜点"},{"医院","医疗"},{"宽带","居家"},{"书店","学习"},
+     {"看电影","娱乐"},{"吃 kFc","餐饮·晚餐"},{"不知道","其他"},{"中饭","餐饮·午餐"}
+   }){
+     if(!Smart.classify(t[0],19,false).equals(t[1]))throw new AssertionError(t[0]);
+     n++;
+   }
+   if(!Smart.classify("KFC",9,false).equals("餐饮·早餐")||!Smart.classify("工资",9,true).equals("工资"))throw new AssertionError();
+   if(!Rule.notification("微信","微信支付","支付凭证",true).prompt||
+      !Rule.notification("微信","微信","微信支付：支付凭证",true).prompt||
+      Rule.notification("微信","微信","微信支付：你收到一条消息",true).prompt||
+      Rule.notification("支付宝","交易提醒","你有一笔１２．８０元的支出，点击领３元话费券。",true).cents!=1280)throw new AssertionError();
    String[][] ignored={
      {"微信","微信","微信支付：支付成功 12元"},
      {"微信","小明","支付成功 12元"},

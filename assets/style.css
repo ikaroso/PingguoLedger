@@ -87,3 +87,4 @@ label select,#search{padding:12px;border-radius:14px;background:#f6f7f2;flex:1;m
 .removal #delete{background:#b94134;color:white}
 .bill b{font-size:clamp(13px,4vw,17px)}
 @media(max-width:360px){.list{padding-inline:10px}.bill{gap:7px}.ic{width:34px;height:34px}.tools button{font-size:13px}strong{font-size:16px}}
+#suggestion{min-height:34px;margin-bottom:6px}#suggestion small{color:#17624d}#suggestion button{font-size:13px;min-height:34px}.amount{margin-bottom:12px}.grid{margin-bottom:10px}

@@ -8,6 +8,7 @@ with sync_playwright() as driver:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""let data=[],seq=0; window.Ledger={
       inbox:()=>0,prompts:()=>true,overlay:()=>false,
+      suggest:(s,h)=>s.includes('山姆')?'购物':s.includes('KFC')?(h>=17?'餐饮·晚餐':'餐饮·早餐'):'其他',
       simulate:(c,m,v)=>JSON.stringify(m<2?[Math.round(v*100),'识别成功','交通']:[0,'金额隐藏','']),diagnostics:()=>JSON.stringify([true,true,[]]),clearDiagnostics:()=>{},enabled:()=>true,rows:(start,end)=>JSON.stringify(data.filter(x=>x[5]>=start&&x[5]<end)),
       save:(id,n,c,s,t)=>{data=data.filter(x=>x[0]!=id);data.push([id||++seq,n,c,s,'手动',t]);return true},
       remove:id=>{data=data.filter(x=>x[0]!=id);return true}}""")
@@ -52,8 +53,22 @@ with sync_playwright() as driver:
     page.click('#delete')
     page.wait_for_selector('.empty')
     page.click('.add')
+    page.fill('#note','200 山姆')
+    assert page.input_value('#value')=='200'
+    assert '购物' in page.inner_text('#suggestion')
+    page.fill('#note','吃KFC')
+    assert page.input_value('#value')==''
+    page.fill('#stamp','2026-12-30T19:30')
+    assert '晚餐' in page.inner_text('#suggestion')
     page.fill('#value','7.25')
+    page.get_by_text("购物",exact=True).click()
+    page.fill('#note','KFC')
+    assert '购物' in page.inner_text('#suggestion')
+    page.get_by_text('恢复自动').click()
+    assert '晚餐' in page.inner_text('#suggestion')
+    page.screenshot(path='out/smart.png')
     page.click('.primary')
+    assert '晚餐' in page.inner_text('.bill')
     page.fill('#search','餐饮')
     page.wait_for_timeout(220)
     hold()

@@ -38,6 +38,9 @@ public class Home extends Activity {
  public void onBackPressed(){web.evaluateJavascript("window.back && back()",r->{if(!"true".equals(r))moveTaskToBack(true);});}
  protected void onDestroy(){web.destroy();super.onDestroy();}
  public class Bridge {
+   @JavascriptInterface public String suggest(String note,int hour,boolean income){
+     return Smart.classify(note,hour,income);
+   }
    @JavascriptInterface public int inbox(){return book.countPending();}
    @JavascriptInterface public boolean prompts(){return Prompt.enabled(Home.this);}
    @JavascriptInterface public boolean overlay(){return Settings.canDrawOverlays(Home.this);}
@@ -46,7 +49,8 @@ public class Home extends Activity {
    @JavascriptInterface public String pending(long time,long amount){return Receipts.pending(book,time,amount);}
    @JavascriptInterface public String simulate(int channel,int mode,String amount){
      Rule.Result r=Rule.simulate(channel,mode,amount);
-     return new org.json.JSONArray().put(r.cents).put(r.reason).put(r.category).toString();
+     if(r.prompt)runOnUiThread(()->Prompt.previewLater(Home.this,channel));
+     return new org.json.JSONArray().put(r.cents).put(r.reason).put(r.category).put(r.prompt).toString();
    }
    @JavascriptInterface public String diagnostics(){return Diagnostics.read();}
    @JavascriptInterface public void clearDiagnostics(){Diagnostics.clear();}

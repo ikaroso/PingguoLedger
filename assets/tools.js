@@ -50,8 +50,8 @@ function runSample(){
  const report=$('report')
  report.hidden=false
  if(!/^\d{1,7}(\.\d{1,2})?$/.test(val)||Number(val)<=0){report.textContent='请输入大于 0 的金额，最多两位小数';return}
- const [n,reason,cat]=JSON.parse(Ledger.simulate(c,m,val))
- report.innerHTML='<small>模拟结果 · '+(c?'支付宝':'微信')+' · '+$('mode').value+'</small><h2>'+(n?'识别成功 · ¥ '+money(n):'已跳过')+'</h2><p>'+(n?'预计分类为「'+cat+'」，未写入账本。':reason)+'</p>'
+ const [n,reason,cat,prompt]=JSON.parse(Ledger.simulate(c,m,val))
+ report.innerHTML='<small>模拟结果 · '+(c?'支付宝':'微信')+' · '+$('mode').value+'</small><h2>'+(n?'识别成功 · ¥ '+money(n):prompt?'需要补记':'已跳过')+'</h2><p>'+(n?'预计分类为「'+cat+'」，未写入账本。':reason+(prompt&&Ledger.prompts()?'。约 4 秒后预览补记小窗，不写入账本。':''))+'</p>'
 }
 function diagnosis(a,b){
  const [notify,access,events]=JSON.parse(Ledger.diagnostics())
