@@ -14,9 +14,12 @@ final class Diagnostics {
    String key=source+page+reason;
    if(page && key.equals(last) && now-tick<5000)return;
    last=key;tick=now;
+   add(source,page?"付款页":"通知",reason);
+ }
+ static synchronized void popup(String source,String reason){add(source,"确认窗",reason);}
+ private static void add(String source,String type,String reason){
    if(history.size()>=20)history.removeLast();
-   history.addFirst(new JSONArray().put(System.currentTimeMillis()).put(source)
-       .put(page?"付款页":"通知").put(reason));
+   history.addFirst(new JSONArray().put(System.currentTimeMillis()).put(source).put(type).put(reason));
  }
  static synchronized String read(){
    return new JSONArray().put(notifications).put(pages).put(new JSONArray(history)).toString();

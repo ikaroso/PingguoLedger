@@ -73,13 +73,59 @@ final class Prompt {
  static boolean enabled(Context c){return review()||c.getSharedPreferences("options",0).getBoolean("prompt",true);}
  static void resume(Home h){
    init(h);foreground=h;
-   main.post(()->{if(foreground==h)show(false,false);});
+   main.post(()->{
+     if(foreground!=h)return;
+     if(dialog!=null&&showing>0&&dialog.getOwnerActivity()==null&&!dialog.getWindow().getDecorView().hasWindowFocus()){
+       Dialog stale=dialog;
+       dialog=null;showing=0;shownValue=null;shownCategory=null;shownInfo=null;
+       stale.dismiss();
+     }
+     show(false,false);
+   });
  }
  static void pause(Home h){
    if(foreground==h)foreground=null;
    if(dialog!=null&&dialog.getOwnerActivity()==h)dialog.dismiss();
  }
- static void later(){main.postDelayed(()->{refresh();show(false,false);},delay());}
+ static void later(long id){
+   // The handler already measured the delay. Do not gate the same event on wall-clock time again.
+   main.postDelayed(()->{refresh();attempt(-id,0,false);},delay());
+ }
+ static void resumeQueue(){main.post(()->show(false,false));}
+ private static void attempt(long key,int retry,boolean test){
+   if(app==null||(!test&&!enabled(app)))return;
+   Inbox.Item item=test?sample:Book.of(app).item(key);
+   if(item==null)return;
+   String source=test?"后台测试":item.source;
+   if(dialog!=null){
+     if(showing!=item.id)Diagnostics.popup(source,"有其他窗口，排队等待");
+     return;
+   }
+   if(foreground==null){
+     if(app.getSystemService(KeyguardManager.class).isDeviceLocked()||
+        !app.getSystemService(PowerManager.class).isInteractive()){
+       Diagnostics.popup(source,"屏幕锁定或熄屏，等待解锁");
+       return;
+     }
+     if(!Settings.canDrawOverlays(app)){
+       Diagnostics.popup(source,"后台无法使用悬浮窗，请检查权限");
+     }else{
+       try{show(false,test,key);}
+       catch(RuntimeException e){Diagnostics.popup(source,"后台弹窗失败 · "+e.getClass().getSimpleName());}
+     }
+   }else show(false,test,key);
+   if(dialog==null){
+     if(retry<2)main.postDelayed(()->attempt(key,retry+1,test),retry==0?1200:3000);
+     else Diagnostics.popup(source,"未能打开窗口，请在首页处理");
+   }
+ }
+ static void backgroundTest(Home h){
+   if(dialog!=null)return;
+   sample=new Inbox.Item(-1,"支付宝",System.currentTimeMillis(),1280,"购物",true);
+   h.moveTaskToBack(true);
+   main.removeCallbacks(previewTask);
+   main.postDelayed(()->attempt(-1,0,true),3000);
+ }
  private static Inbox.Item sample;
  static void preview(){
    sample=new Inbox.Item(-1,"支付宝",System.currentTimeMillis(),review()?1280:0,"购物",review());
@@ -132,6 +178,8 @@ final class Prompt {
      context=app.createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,null);
    }
    Dialog d=new Dialog(context,android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+   if(home!=null)d.setOwnerActivity(home);
+   else d.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
    Context themed=d.getContext();
    int dp=Math.round(20*app.getResources().getDisplayMetrics().density);
    int ink=0xff15392f,green=0xff11614e;
@@ -201,8 +249,6 @@ final class Prompt {
    d.getWindow().setDimAmount(0.42f);
    d.getWindow().setLayout(Math.min(app.getResources().getDisplayMetrics().widthPixels-dp*2,dp*20),WindowManager.LayoutParams.WRAP_CONTENT);
    d.setCanceledOnTouchOutside(true);
-   if(home!=null)d.setOwnerActivity(home);
-   else d.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
    d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
    d.setOnDismissListener(x->{
      if(dialog==d){
@@ -211,8 +257,23 @@ final class Prompt {
        main.post(()->show(false,false));
      }
    });
-   try{d.show();}catch(RuntimeException e){Diagnostics.log(item.source,false,"小窗不可用，请打开账本补记");return;}
+   String origin=preview?"后台测试":item.source;
+   try{d.show();}catch(RuntimeException e){Diagnostics.popup(origin,"小窗不可用 · "+e.getClass().getSimpleName());return;}
    dialog=d;showing=item.id;
+   if(!preview||id<0){
+     View decor=d.getWindow().getDecorView();
+     boolean[] focused={false};
+     decor.getViewTreeObserver().addOnWindowFocusChangeListener(hasFocus->{
+       if(hasFocus&&!focused[0]&&dialog==d){
+         focused[0]=true;
+         Diagnostics.popup(origin,home==null?"后台悬浮窗已获得焦点":"已在应用内打开");
+       }
+     });
+     main.postDelayed(()->{
+       if(dialog==d&&!focused[0]&&!decor.hasWindowFocus())
+         Diagnostics.popup(origin,"窗口未获得焦点，请在首页核对");
+     },1600);
+   }
    shownValue=value;shownCategory=category;shownInfo=info;
    int close=timeout();
    boolean[] interacting={false};

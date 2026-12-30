@@ -106,6 +106,7 @@ public class Home extends Activity {
    @JavascriptInterface public int inbox(){return book.countPending();}
    @JavascriptInterface public boolean prompts(){return Prompt.enabled(Home.this);}
    @JavascriptInterface public boolean overlay(){return Settings.canDrawOverlays(Home.this);}
+   @JavascriptInterface public void testBackground(){runOnUiThread(()->Prompt.backgroundTest(Home.this));}
    @JavascriptInterface public void togglePrompt(boolean on){getSharedPreferences("options",0).edit().putBoolean("prompt",on).apply();}
    @JavascriptInterface public void openPrompt(boolean preview){runOnUiThread(()->{if(preview)Prompt.preview();else Prompt.show(true,false);});}
    @JavascriptInterface public String pendingRows(){return book.pendingRows();}

@@ -4,9 +4,22 @@ import android.service.notification.*;
 import android.os.Bundle;
 public class Receipts extends NotificationListenerService {
  private static volatile Receipts listener;
- public void onListenerConnected(){Prompt.init(this);listener=this;Diagnostics.notifications=true;}
+ private boolean registered;
+ private final android.content.BroadcastReceiver unlock=new android.content.BroadcastReceiver(){
+   public void onReceive(android.content.Context c,android.content.Intent i){Prompt.resumeQueue();}
+ };
+ public void onListenerConnected(){
+   Prompt.init(this);listener=this;Diagnostics.notifications=true;
+   if(!registered){
+     android.content.IntentFilter filter=new android.content.IntentFilter(android.content.Intent.ACTION_USER_PRESENT);
+     if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(unlock,filter,RECEIVER_NOT_EXPORTED);
+     else registerReceiver(unlock,filter);
+     registered=true;
+   }
+   Prompt.resumeQueue();
+ }
  public void onListenerDisconnected(){if(listener==this){listener=null;Diagnostics.notifications=false;}}
- public void onDestroy(){onListenerDisconnected();super.onDestroy();}
+ public void onDestroy(){if(registered)unregisterReceiver(unlock);onListenerDisconnected();super.onDestroy();}
  static String checkWechat(Book book){
    Receipts service=listener;
    if(service==null)return "通知服务未连接";

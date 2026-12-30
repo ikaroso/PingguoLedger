@@ -20,8 +20,8 @@ final class Inbox {
    }
  }
  static Item find(SQLiteDatabase db,long id){
-   String where=id>0?"id=?":"deferred=0 AND stamp<=?";
-   long key=id>0?id:System.currentTimeMillis()-Prompt.delay();
+   String where=id>0?"id=?":id<0?"deferred=0 AND id=?":"deferred=0 AND stamp<=?";
+   long key=id!=0?Math.abs(id):System.currentTimeMillis()-Prompt.delay();
    try(Cursor c=db.rawQuery("SELECT id,source,stamp,cents,category,review FROM inbox WHERE "+where+" ORDER BY stamp,id LIMIT 1",new String[]{""+key})){
      return c.moveToFirst()?new Item(c.getLong(0),c.getString(1),c.getLong(2),c.getLong(3),c.getString(4),c.getInt(5)!=0):null;
    }
@@ -57,9 +57,12 @@ final class Inbox {
    if(!review&&r.cents>0)return false;
    if(!review&&DatabaseUtils.longForQuery(db,"SELECT count(*) FROM bills WHERE source=? AND stamp BETWEEN ? AND ?",
       new String[]{source,""+(stamp-10000),""+(stamp+10000)})>0)return true;
-   db.execSQL("INSERT OR IGNORE INTO inbox(source,stamp,token,cents,category,review) VALUES(?,?,?,?,?,?)",
-      new Object[]{source,stamp,token,r.cents,r.category,review?1:0});
-   Prompt.later();
+   try(SQLiteStatement insert=db.compileStatement("INSERT OR IGNORE INTO inbox(source,stamp,token,cents,category,review) VALUES(?,?,?,?,?,?)")){
+     insert.bindString(1,source);insert.bindLong(2,stamp);insert.bindLong(3,token);
+     insert.bindLong(4,r.cents);insert.bindString(5,r.category);insert.bindLong(6,review?1:0);
+     long insertedId=insert.executeInsert();
+     if(insertedId>0)Prompt.later(insertedId);
+   }
    return true;
  }
 }
