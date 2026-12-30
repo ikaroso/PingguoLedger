@@ -44,6 +44,7 @@ const paths={
  诊断:'M3 12h4l2.5-6l4 12l2.5-6H21',
  导出:'M12 3v12M8 11l4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
  星光:'M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2Z',
+ 天色:'M12 3v2M5.6 5.6l1.4 1.4M18.4 5.6l-1.4 1.4M3 16h18M7 16a5 5 0 0 1 10 0M5 20h14',
  触感:'M5 9v6M2 11v2M19 9v6M22 11v2M9 5h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
  左:'M15 18l-6-6 6-6',
  右:'M9 6l6 6-6 6',
@@ -60,7 +61,6 @@ const paths={
  兼职:'M3 4H21V17H3ZM8 21H16M12 17V21'}
 const icon=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[k.split('·')[0]]+'"/></svg>'
 const chev=dir=>'<svg class="chevSvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[dir]+'"/></svg>'
-const art='<svg class="art" viewBox="-16 -12 372 244" preserveAspectRatio="xMaxYMax slice"><defs><linearGradient id="h"><stop stop-color="#115647"/><stop offset="1" stop-color="#277664"/></linearGradient></defs><path fill="url(#h)" d="M-24 -20H364V240H-24Z"/><g class="pLayer" data-d="0.35"><circle cx="277" cy="60" r="25" fill="#ffda92"/><path fill="none" stroke="#e8f1d4" stroke-linecap="round" d="M220 52q5 -1 7 3q1 -5 6 -6M239 34q4 0 6 3q1 -4 5 -4"/></g><g class="pLayer" data-d="0.58"><path fill="#75aa86" d="M164 147Q234 109 260 80T364 32V240H164Z"/></g><g class="pLayer" data-d="0.86"><path fill="#438971" d="M90 158Q160 153 214 102T364 120V240H90Z"/></g><g class="pLayer" data-d="1.15"><path fill="#226755" d="M120 156Q189 131 236 127T364 70V240H120Z"/></g><g class="pLayer" data-d="1.45"><path fill="#104f43" d="M-24 132Q92 90 183 131T364 115V240H-24Z"/></g></svg>'
 const emptyBox=(title,sub)=>'<div class="box empty"><svg viewBox="0 0 110 92"><ellipse cx="54" cy="76" rx="44" ry="7" fill="var(--empty-shadow)"/><g transform="rotate(-9 50 45)"><rect x="26" y="13" width="53" height="65" rx="8" fill="var(--empty-cover)"/><rect x="30" y="11" width="49" height="62" rx="7" fill="var(--empty-page)" stroke="var(--empty-ink)" stroke-width="2"/><path stroke="var(--empty-ink)" stroke-width="3" stroke-linecap="round" d="M41 29H66M41 39H56"/></g><circle cx="79" cy="60" r="16" fill="var(--empty-coin)" stroke="var(--empty-coin-ring)" stroke-width="2"/><path stroke="var(--empty-coin-ink)" stroke-width="2" fill="none" d="M73 52L79 59L85 52M79 59V69M73 60H85M73 64H85"/></svg><h3>'+title+'</h3><p>'+sub+'</p></div>'
 let tab=0,month=new Date(),rows=[],timer
 month.setDate(1);month.setHours(0,0,0,0)
@@ -118,8 +118,8 @@ function refresh(){
  }
  let options=''
  for(let i=-24;i<=12;i++){let d=shift(i);options+='<option value="'+i+'" '+(i===0?'selected':'')+'>'+d.getFullYear()+'年 '+(d.getMonth()+1)+'月</option>'}
- const mLabel=monthLabel()
- let html='<section class="card">'+art+'<i class="cardSheen" aria-hidden="true"></i><div class="month"><button aria-label="上个月" onclick="move(-1)">'+chev('左')+'</button><select onchange="move(+this.value)">'+options+'</select><button aria-label="下个月" onclick="move(1)">'+chev('右')+'</button>'+(isThisMonth()?'':'<button class="todayPill" id="backToday" onclick="jumpToday()">回本月</button>')+'</div><small>'+mLabel+'支出</small><div class="total"><span>¥</span>'+fmtMoney(out)+'</div><div class="split"><div><small>收入</small><b>¥ '+fmtMoney(inc)+'</b></div><div><small>结余</small><b>'+signedYuan(inc-out)+'</b></div></div></section>'
+ const mLabel=monthLabel(),scene=heroScene()
+ let html='<section class="card" style="background:'+scene.theme.bg+';border-color:'+scene.theme.border+';box-shadow:0 10px 24px '+scene.theme.shadow+'">'+scene.svg+'<i class="cardSheen" aria-hidden="true"></i><div class="month"><button aria-label="上个月" onclick="move(-1)">'+chev('左')+'</button><select onchange="move(+this.value)">'+options+'</select><button aria-label="下个月" onclick="move(1)">'+chev('右')+'</button>'+(isThisMonth()?'':'<button class="todayPill" id="backToday" onclick="jumpToday()">回本月</button>')+'</div><small>'+mLabel+'支出</small><div class="total"><span>¥</span>'+fmtMoney(out)+'</div><div class="split"><div><small>收入</small><b>¥ '+fmtMoney(inc)+'</b></div><div><small>结余</small><b>'+signedYuan(inc-out)+'</b></div></div></section>'
  if(tab===1){
  html+='<div class="tabs subTabs"><button id="sv0" class="'+(statsView===0?'active':'')+'" onclick="setStatsView(0)">分类总览</button><button id="sv1" class="'+(statsView===1?'active':'')+'" onclick="setStatsView(1)">金币罐</button><button id="sv2" class="'+(statsView===2?'active':'')+'" onclick="setStatsView(2)">全年洞察</button></div>'
  if(statsView===1)html+=jarPanel(rows)
