@@ -138,10 +138,16 @@ with sync_playwright() as driver:
     page.click('#home')
     page.wait_for_selector('.empty')
     page.evaluate("""()=>{Ledger.inbox=()=>2;Ledger.pendingRows=()=>JSON.stringify([[1,'微信',Date.now(),0,''],[2,'支付宝',Date.now(),1234,'购物']]);refresh()}""")
-    page.get_by_text('笔付款待确认',exact=False).click()
+    assert page.inner_text('.pendingBadge')=='2'
+    assert page.locator('.pendingBanner').bounding_box()['y']<page.locator('.gauge').bounding_box()['y']
+    page.wait_for_timeout(400)
+    page.screenshot(path='out/pending-home.png')
+    page.click('.pendingBanner')
     assert page.locator('.pending').count()==2
     assert '12.34' in page.inner_text('main') and '填写金额' in page.inner_text('main')
+    page.screenshot(path='out/pending-list.png')
     page.evaluate('()=>{Ledger.inbox=()=>0;go(0)}')
+    assert not page.locator('.pendingBadge,.pendingBanner').count()
     page.evaluate("""()=>{Ledger.rows=()=>JSON.stringify(Array.from({length:120},(_,i)=>[i+1,-100,'餐饮',i===110?'地铁':'咖啡','微信',Date.now()]));refresh()}""")
     assert page.locator('.bill').count()==50
     page.click('.more')

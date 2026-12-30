@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id),pad=x=>String(x).padStart(2,'0'),money=n
 const day=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),time=d=>pad(d.getHours())+':'+pad(d.getMinutes())
 const escapeText=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const paths={
+ 待确认:'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20M12 6v6l4 2',
  曼波记账:'M4 19V5Q4 3 6 3H20V21H6Q4 21 4 19T6 17H20 M9 8H15M9 12H12',
  统计:'M4 20V12H8V20Z M10 20V4H14V20Z M16 20V8H20V20Z',
  设置:'M12 3L20 6V12Q20 17 12 21Q4 17 4 12V6Z M9 12L11 14L16 9',
@@ -35,6 +36,8 @@ function refresh(){
  $('settings').innerHTML=icon('调节')+'设置'
  $('settings').className=tab>=2&&tab<=4?'active':''
  const waiting=Ledger.inbox()
+ if(waiting)$('home').innerHTML+='<span class="pendingBadge" aria-label="'+waiting+' 笔待确认">'+(waiting>99?'99+':waiting)+'</span>'
+ if(tab===5)$('home').className='active'
  if(tab===5){pendingList();return}
  if(tab===3){simulation();return}
  if(tab===4){diagnosis(a,b);return}
@@ -59,8 +62,8 @@ function refresh(){
  if(!out)html+='<div class="box">本月暂无支出</div>'
  else html+='<div class="box">'+Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([c,n])=>'<div class="row"><h3>'+escapeText(c)+'　<small>'+(100*n/out).toFixed(1)+'%</small></h3><b>¥ '+money(n)+'</b></div><div class="bar"><div style="width:'+100*n/out+'%"></div></div>').join('')+'</div>'
  }else{
+ if(waiting)html+='<button class="pendingBanner" onclick="go(5)"><i>'+icon('待确认')+'</i><span><b>'+waiting+' 笔付款待确认</b><small>暂未计入支出</small></span><em>去确认 ›</em></button>'
  html+=budgetCard(out)
- if(waiting)html+='<button class="box wide link" onclick="go(5)">有 '+waiting+' 笔付款待确认　›</button>'
  html+='<div class="row"><h2>收支明细</h2><small id="count"></small></div>'
  if(rows.length)html+='<input type="search" id="search" placeholder="搜索备注、分类、渠道或金额" maxlength="80" oninput="filterRows(this.value)">'
  html+='<div id="results"></div>'

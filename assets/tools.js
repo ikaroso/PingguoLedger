@@ -88,11 +88,11 @@ function recoverBill(stamp,n,button){
 }
 function pendingList(){
  const items=JSON.parse(Ledger.pendingRows())
- $('main').innerHTML='<button class="link" onclick="go(0)">‹ 返回账本</button><h2>待确认付款 · '+items.length+'</h2><p>点开核对金额和分类，确认后才计入收支。</p>'+
- (items.length?'<div class="box list">'+items.map(([id,src,t,n,c])=>{
+ $('main').innerHTML='<button class="link" onclick="go(0)">‹ 返回账本</button><h2>待确认付款 · '+items.length+'</h2>'+
+ (items.length?'<p>点开核对金额和分类，确认后才计入支出。</p>'+items.map(([id,src,t,n,c])=>{
    const d=new Date(t)
-   return '<button class="bill pending" onclick="Ledger.reviewItem('+id+')"><span>'+escapeText(src)+' · '+escapeText(c||'待分类')+'<small>'+day(d)+' '+time(d)+'</small></span><b>'+(n?'¥ '+money(n):'填写金额')+' ›</b></button>'
- }).join('')+'</div>':'<div class="box empty">全部处理完了</div>')
+   return '<button class="pending" onclick="Ledger.reviewItem('+id+')"><span class="row"><b>'+escapeText(src)+' · '+escapeText(c||'待分类')+'</b><small>'+day(d)+' '+time(d)+'</small></span><span class="row"><b class="pendingAmount">'+(n?'¥ '+money(n):'金额待补充')+'</b><em>'+(n?'去确认':'填写金额')+' ›</em></span></button>'
+ }).join(''):'<div class="box empty">全部处理完了</div>')
 }
 function setMode(review){
  Ledger.configure(review,Ledger.delay(),Ledger.timeout())
