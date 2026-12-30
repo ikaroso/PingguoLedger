@@ -1,0 +1,9 @@
+sdk/
+out/
+*.jks
+*.apk
+*.idsig
+
+*.class
+*.db*
+*.png

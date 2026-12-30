@@ -1,0 +1,60 @@
+package cn.muyu.ledger;
+import android.app.*;
+import android.content.*;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.webkit.*;
+import android.view.*;
+import android.view.accessibility.AccessibilityManager;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.widget.Toast;
+
+public class Home extends Activity {
+ WebView web;
+ Book book;
+ protected void onCreate(Bundle state){
+   super.onCreate(state);
+   getWindow().setStatusBarColor(0xfff6f7f2);
+   getWindow().setNavigationBarColor(0xffffffff);
+   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+   book=Book.of(this);
+   web=new WebView(this);
+   web.setBackgroundColor(0xfff6f7f2);
+   WebSettings s=web.getSettings();
+   s.setJavaScriptEnabled(true);
+   s.setBlockNetworkLoads(true);
+   s.setAllowFileAccess(false);
+   s.setAllowContentAccess(false);
+   s.setTextZoom(100);
+   web.setWebViewClient(new WebViewClient(){
+     public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){return true;}
+   });
+   web.addJavascriptInterface(new Bridge(),"Ledger");
+   setContentView(web);
+   web.loadUrl("file:///android_asset/index.html");
+ }
+ protected void onResume(){super.onResume();web.evaluateJavascript("window.refresh && refresh()",null);}
+ public void onBackPressed(){web.evaluateJavascript("window.back && back()",r->{if(!"true".equals(r))moveTaskToBack(true);});}
+ protected void onDestroy(){web.destroy();super.onDestroy();}
+ public class Bridge {
+   @JavascriptInterface public String rows(long start,long end){return book.list(start,end);}
+   @JavascriptInterface public boolean save(long id,long cents,String cat,String note,long time){
+     try{return book.save(id,cents,cat,note,"手动",time);}catch(Exception e){return false;}
+   }
+   @JavascriptInterface public boolean remove(long id){
+     return book.getWritableDatabase().delete("bills","id=?",new String[]{""+id})==1;
+   }
+   @JavascriptInterface public boolean enabled(int type){
+     if(type==0)return getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(new ComponentName(Home.this,Receipts.class));
+     for(AccessibilityServiceInfo info:getSystemService(AccessibilityManager.class).getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK))
+       if(Checkout.class.getName().equals(info.getResolveInfo().serviceInfo.name))return true;
+     return false;
+   }
+   @JavascriptInterface public void settings(int type){
+     runOnUiThread(()->{
+       try{startActivity(new Intent(type==0?Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS:Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+       catch(Exception e){Toast.makeText(Home.this,"请在系统设置中搜索通知使用权或无障碍",Toast.LENGTH_LONG).show();}
+     });
+   }
+ }
+}
