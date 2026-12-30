@@ -1,7 +1,8 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.pingguo.ledger" android:versionCode="28" android:versionName="1.7.6">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.pingguo.ledger" android:versionCode="29" android:versionName="1.8.0">
 <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
 <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+<uses-permission android:name="android.permission.VIBRATE"/>
 <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
 <application android:label="苹果小账本" android:icon="@mipmap/manbo" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/privacy" android:usesCleartextTraffic="false">
 <activity android:name=".Home" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize" android:exported="true">

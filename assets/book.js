@@ -43,6 +43,8 @@ const paths={
  模拟:'M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3',
  诊断:'M3 12h4l2.5-6l4 12l2.5-6H21',
  导出:'M12 3v12M8 11l4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
+ 星光:'M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2Z',
+ 触感:'M5 9v6M2 11v2M19 9v6M22 11v2M9 5h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
  左:'M15 18l-6-6 6-6',
  右:'M9 6l6 6-6 6',
  餐饮:'M4 3V9Q7 13 10 9V3 M7 3V21 M18 21V3Q13 5 14 14H18',
@@ -58,16 +60,18 @@ const paths={
  兼职:'M3 4H21V17H3ZM8 21H16M12 17V21'}
 const icon=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[k.split('·')[0]]+'"/></svg>'
 const chev=dir=>'<svg class="chevSvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[dir]+'"/></svg>'
-const art='<svg class="art" viewBox="0 0 340 220" preserveAspectRatio="xMaxYMax slice"><defs><linearGradient id="h"><stop stop-color="#115647"/><stop offset="1" stop-color="#277664"/></linearGradient></defs><path fill="url(#h)" d="M0 0H340V220H0Z"/><circle cx="277" cy="60" r="25" fill="#ffda92"/><path fill="#75aa86" d="M164 147Q234 109 260 80T340 37V220H164Z"/><path fill="#438971" d="M100 158Q160 153 214 102T340 120V220H100Z"/><path fill="#226755" d="M130 156Q189 131 236 127T340 72V220H130Z"/><path fill="#104f43" d="M0 130Q92 90 183 131T340 115V220H0Z"/><path fill="none" stroke="#e8f1d4" stroke-linecap="round" d="M220 52q5 -1 7 3q1 -5 6 -6M239 34q4 0 6 3q1 -4 5 -4"/></svg>'
+const art='<svg class="art" viewBox="-16 -12 372 244" preserveAspectRatio="xMaxYMax slice"><defs><linearGradient id="h"><stop stop-color="#115647"/><stop offset="1" stop-color="#277664"/></linearGradient></defs><path fill="url(#h)" d="M-24 -20H364V240H-24Z"/><g class="pLayer" data-d="0.35"><circle cx="277" cy="60" r="25" fill="#ffda92"/><path fill="none" stroke="#e8f1d4" stroke-linecap="round" d="M220 52q5 -1 7 3q1 -5 6 -6M239 34q4 0 6 3q1 -4 5 -4"/></g><g class="pLayer" data-d="0.58"><path fill="#75aa86" d="M164 147Q234 109 260 80T364 32V240H164Z"/></g><g class="pLayer" data-d="0.86"><path fill="#438971" d="M90 158Q160 153 214 102T364 120V240H90Z"/></g><g class="pLayer" data-d="1.15"><path fill="#226755" d="M120 156Q189 131 236 127T364 70V240H120Z"/></g><g class="pLayer" data-d="1.45"><path fill="#104f43" d="M-24 132Q92 90 183 131T364 115V240H-24Z"/></g></svg>'
 const emptyBox=(title,sub)=>'<div class="box empty"><svg viewBox="0 0 110 92"><ellipse cx="54" cy="76" rx="44" ry="7" fill="var(--empty-shadow)"/><g transform="rotate(-9 50 45)"><rect x="26" y="13" width="53" height="65" rx="8" fill="var(--empty-cover)"/><rect x="30" y="11" width="49" height="62" rx="7" fill="var(--empty-page)" stroke="var(--empty-ink)" stroke-width="2"/><path stroke="var(--empty-ink)" stroke-width="3" stroke-linecap="round" d="M41 29H66M41 39H56"/></g><circle cx="79" cy="60" r="16" fill="var(--empty-coin)" stroke="var(--empty-coin-ring)" stroke-width="2"/><path stroke="var(--empty-coin-ink)" stroke-width="2" fill="none" d="M73 52L79 59L85 52M79 59V69M73 60H85M73 64H85"/></svg><h3>'+title+'</h3><p>'+sub+'</p></div>'
 let tab=0,month=new Date(),rows=[],timer
 month.setDate(1);month.setHours(0,0,0,0)
 const shift=n=>new Date(month.getFullYear(),month.getMonth()+n,1)
-function move(n){limit=50;month=shift(n);refresh()}
-function jumpToday(){month=new Date();month.setDate(1);month.setHours(0,0,0,0);limit=50;refresh()}
-function go(n){limit=50;diagLimit=50;draftWait=null;draftClose=null;query='';tab=n;refresh();window.scrollTo(0,0)}
+function move(n){haptic(0);limit=50;month=shift(n);refresh()}
+function jumpToday(){haptic(0);month=new Date();month.setDate(1);month.setHours(0,0,0,0);limit=50;refresh()}
+function setStatsView(v){haptic(0);statsView=v;refresh()}
+function go(n){if(tab!==n)haptic(0);stopJar();limit=50;diagLimit=50;draftWait=null;draftClose=null;query='';tab=n;refresh();window.scrollTo(0,0)}
 function back(){if($('sheet').open){$('sheet').close();return true}if(tab){go(tab>=3&&tab!==5?2:0);return true}return false}
 function refresh(){
+ stopJar()
  let a=Ledger.enabled(0),b=Ledger.enabled(1)
  $('logo').innerHTML='<button id="secret" aria-label="彩蛋" onclick="surprise()"><img width="36" height="36" style="border-radius:12px" src="coin.webp"></button>苹果小账本'
  $('auto').innerHTML='<i class="dot" style="background:'+(a||b?'#49ad77':'#ecaa5b')+'"></i>'+(a||b?(Ledger.review()?'逐笔确认':'自动记账已开'):'开启自动记账')+icon('设置')
@@ -96,6 +100,8 @@ function refresh(){
  cards.map(([t,ic,tone,i,state,cls,desc])=>'<button class="settingRow" onclick="Ledger.settings('+i+')"><i class="ic sm" style="--ic-bg:'+tone+'22;--ic-fg:'+tone+'">'+icon(ic)+'</i><span class="settingText"><h3>'+t+'</h3><small>'+desc+'</small></span><span class="pill '+cls+'">'+state+'</span>'+chev('右')+'</button>').join('')+
  '</section><div class="secLabel">记账与弹窗</div>'+
  paymentOptions()+
+ '<div class="secLabel">外观与触感</div>'+
+ fxOptions()+
  '<div class="secLabel">工具与备份</div>'+
  '<div class="tools"><button onclick="go(3)">'+icon('模拟')+'模拟付款测试'+chev('右')+'</button><button onclick="go(4)">'+icon('诊断')+'识别诊断'+chev('右')+'</button></div>'+
  exportCard()+
@@ -113,11 +119,16 @@ function refresh(){
  let options=''
  for(let i=-24;i<=12;i++){let d=shift(i);options+='<option value="'+i+'" '+(i===0?'selected':'')+'>'+d.getFullYear()+'年 '+(d.getMonth()+1)+'月</option>'}
  const mLabel=monthLabel()
- let html='<section class="card">'+art+'<div class="month"><button aria-label="上个月" onclick="move(-1)">'+chev('左')+'</button><select onchange="move(+this.value)">'+options+'</select><button aria-label="下个月" onclick="move(1)">'+chev('右')+'</button>'+(isThisMonth()?'':'<button class="todayPill" id="backToday" onclick="jumpToday()">回本月</button>')+'</div><small>'+mLabel+'支出</small><div class="total"><span>¥</span>'+fmtMoney(out)+'</div><div class="split"><div><small>收入</small><b>¥ '+fmtMoney(inc)+'</b></div><div><small>结余</small><b>'+signedYuan(inc-out)+'</b></div></div></section>'
+ let html='<section class="card">'+art+'<i class="cardSheen" aria-hidden="true"></i><div class="month"><button aria-label="上个月" onclick="move(-1)">'+chev('左')+'</button><select onchange="move(+this.value)">'+options+'</select><button aria-label="下个月" onclick="move(1)">'+chev('右')+'</button>'+(isThisMonth()?'':'<button class="todayPill" id="backToday" onclick="jumpToday()">回本月</button>')+'</div><small>'+mLabel+'支出</small><div class="total"><span>¥</span>'+fmtMoney(out)+'</div><div class="split"><div><small>收入</small><b>¥ '+fmtMoney(inc)+'</b></div><div><small>结余</small><b>'+signedYuan(inc-out)+'</b></div></div></section>'
  if(tab===1){
- html+='<h2>'+mLabel+'支出分析</h2>'
- if(!out)html+=emptyBox(mLabel+'暂无支出','点下方「记一笔」新增记录，或切换其他月份查看')
- else html+=statsPanel(cats,counts,out,rows)
+ html+='<div class="tabs subTabs"><button id="sv0" class="'+(statsView===0?'active':'')+'" onclick="setStatsView(0)">分类总览</button><button id="sv1" class="'+(statsView===1?'active':'')+'" onclick="setStatsView(1)">金币罐</button><button id="sv2" class="'+(statsView===2?'active':'')+'" onclick="setStatsView(2)">全年洞察</button></div>'
+ if(statsView===1)html+=jarPanel(rows)
+ else if(statsView===2)html+=yearInsightsPanel()
+ else{
+   html+='<h2>'+mLabel+'支出分析</h2>'
+   if(!out)html+=emptyBox(mLabel+'暂无支出','点下方「记一笔」新增记录，或切换其他月份查看')
+   else html+=statsPanel(cats,counts,out,rows)
+ }
  }else{
  if(waiting)html+='<button class="pendingBanner" onclick="go(5)"><i>'+icon('待确认')+'</i><span><b>'+waiting+' 笔付款待确认</b><small>暂未计入支出</small></span><em>去确认</em></button>'
  html+=budgetCard(out)
@@ -127,10 +138,13 @@ function refresh(){
  }
  $('main').innerHTML=html
  if(!tab){if($('search'))$('search').value=query;renderRows()}
+ if(tab===1&&statsView===1)mountJar(rows)
+ if(tab===1&&statsView===2)scrollHeatToSelected()
+ if(fxCardOn())scheduleCardFx()
 }
 let current,sign,category,locked,autoAmount
 function edit(id){
- current=rows.find(r=>r[0]===id)
+ current=rows.find(r=>r[0]===id)||(window.yearCache&&yearCache.allRows&&yearCache.allRows.find(r=>r[0]===id))
  let now=new Date(),d=current?new Date(current[5]):day(now).slice(0,7)===day(month).slice(0,7)?now:new Date(+month+43200000)
  $('form').innerHTML='<div class="row"><div class="tabs"><button id="minus" onclick="choose(-1)">支出</button><button id="plus" onclick="choose(1)">收入</button></div><button onclick="back()">取消</button></div><div class="amount">¥<input inputmode="decimal" id="value" maxlength="10" placeholder="0.00"></div><label>备注<input maxlength="80" id="note" placeholder="商家或一句话，如 200 山姆"></label><div id="suggestion" class="row"></div><div class="grid" id="cats"></div><label>时间<input type="datetime-local" id="stamp"></label><p id="err"></p><div class="row">'+(id?'<button class="danger" id="delete" onclick="removeBill()">删除</button>':'')+'<button class="primary" onclick="save()">保存</button></div>'
  $('stamp').value=day(d)+'T'+time(d)
@@ -172,10 +186,11 @@ function choose(s,c){
  category=c||'其他'
  const list=s<0?['餐饮','交通','购物','居家','娱乐','医疗','学习','其他']:['工资','奖金','兼职','其他']
  $('minus').className=s<0?'active':'';$('plus').className=s>0?'active':''
- $('cats').innerHTML=list.map(k=>'<button style="--tone:'+catColor(k)+'" onclick="choose(sign,this.textContent)">'+icon(k)+k+'</button>').join('')
+ $('cats').innerHTML=list.map(k=>'<button style="--tone:'+catColor(k)+'" onclick="haptic(0);choose(sign,this.textContent)">'+icon(k)+k+'</button>').join('')
  infer(false)
 }
 function done(msg,cents,memo){
+ haptic(2)
  back();go(0)
  const detail=(cents<0?'−':'+')+'¥'+fmtMoney(cents)+' · '+memo
  toast(msg+'\n'+detail,3200)

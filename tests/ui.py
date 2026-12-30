@@ -8,7 +8,8 @@ with sync_playwright() as driver:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""let data=[],seq=0; window.Ledger={
       inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
-      appInfo:()=>JSON.stringify(['1.7.6',28,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      haptic:s=>{window.haptics=(window.haptics||0)+1},
+      appInfo:()=>JSON.stringify(['1.8.0',29,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
       review:()=>true,delay:()=>200,timeout:()=>0,
@@ -116,11 +117,15 @@ with sync_playwright() as driver:
     page.click('#home')
     page.click('#settings')
     assert page.inner_text('main')==settings_page and page.is_visible('#settings.active')
-    titles=['通知识别','悬浮窗权限','后台弹出界面','开机自启动','付款成功页识别','通知提醒兜底','入账方式','付款弹窗时间','模拟付款测试','识别诊断','导出账本（CSV）','识别范围','关于苹果小账本']
+    titles=['通知识别','悬浮窗权限','后台弹出界面','开机自启动','付款成功页识别','通知提醒兜底','入账方式','付款弹窗时间','首页月卡 3D 视差流光','微震动触感反馈','模拟付款测试','识别诊断','导出账本（CSV）','识别范围','关于苹果小账本']
     offsets=[settings_page.index(t) for t in titles]
     assert offsets==sorted(offsets)
     page.screenshot(path='out/settings-top.png')
     assert page.is_visible('#review.active')
+    page.click('#toggleCardFx')
+    assert '已关闭' in page.inner_text('#toggleCardFx')
+    page.click('#toggleCardFx')
+    assert '已开启' in page.inner_text('#toggleCardFx')
     page.locator('#exportBox').scroll_into_view_if_needed()
     page.click('#exportCsv')
     assert page.evaluate('window.exported')==1
@@ -133,7 +138,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','1.7.6','Build 28','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','1.8.0','Build 29','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -195,7 +200,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v1.7.6' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v1.8.0' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -247,6 +252,58 @@ with sync_playwright() as driver:
     page.evaluate("""()=>{Ledger.inbox=()=>1;Ledger.pendingRows=()=>JSON.stringify([[2,'支付宝',Date.now(),123456,'购物']]);go(5)}""")
     page.wait_for_timeout(200)
     page.screenshot(path='out/pending-dark.png')
+    # Test Physics Coin Jar, Year Heatmap, 24h Clock Ring & 3D Parallax
+    page.emulate_media(color_scheme='light')
+    page.evaluate("""()=>{
+      Ledger.inbox=()=>0
+      const base=new Date(2026,11,30,12,0).getTime()
+      const sample=[
+        [101,-4850,'餐饮·晚餐','海底捞火锅','微信',new Date(2026,11,30,19,20).getTime()],
+        [102,-12800,'购物','山姆超市采购','支付宝',new Date(2026,11,28,15,10).getTime()],
+        [103,-600,'交通','早高峰地铁','微信',new Date(2026,11,28,8,25).getTime()],
+        [104,-3200,'餐饮·饮品甜点','星巴克拿铁','支付宝',new Date(2026,11,25,14,40).getTime()],
+        [105,-8900,'娱乐','电影票与爆米花','微信',new Date(2026,11,22,21,15).getTime()],
+        [106,-21000,'居家','电费充值','支付宝',new Date(2026,11,18,10,5).getTime()],
+        [107,-5600,'医疗','药店买药','微信',new Date(2026,11,12,18,30).getTime()],
+        [108,-15800,'学习','技术书籍','支付宝',new Date(2026,11,5,23,10).getTime()],
+        [109,-1800,'餐饮·早餐','豆浆油条','微信',new Date(2026,10,20,7,45).getTime()],
+        [110,-6500,'交通','高铁票','支付宝',new Date(2026,9,15,11,30).getTime()]
+      ]
+      Ledger.rows=(s,e)=>JSON.stringify(sample.filter(x=>x[5]>=s&&x[5]<e))
+      go(1)
+    }""")
+    page.evaluate('onTilt(3.2, 4.5, 0)')
+    page.wait_for_timeout(160)
+    assert 'perspective' in (page.get_attribute('.card','style') or '')
+    page.click('#sv1')
+    page.wait_for_selector('#jarCanvas')
+    page.click('#jarShake')
+    page.wait_for_timeout(520)
+    page.screenshot(path='out/stats-jar.png')
+    coin_pt=page.evaluate("""()=>{const c=jarState.coins[0],r=document.getElementById('jarCanvas').getBoundingClientRect();return {x:r.left+c.x,y:r.top+c.y}}""")
+    page.mouse.click(coin_pt['x'],coin_pt['y'])
+    assert '¥ ' in page.inner_text('#jarPick') and '编辑' in page.inner_text('#jarPick')
+    page.click('#sv2')
+    page.wait_for_selector('.clockSvg')
+    assert page.locator('.heatCell').count()>=365
+    assert page.locator('.clockSvg line').count()==24
+    page.wait_for_timeout(200)
+    page.screenshot(path='out/stats-insights.png')
+    page.locator('.clockCard').scroll_into_view_if_needed()
+    page.wait_for_timeout(120)
+    page.screenshot(path='out/stats-clock.png')
+    page.locator('.heatCell.lv0').first.click()
+    assert '零消费日' in page.inner_text('#heatDetail')
+    page.emulate_media(color_scheme='dark')
+    page.wait_for_timeout(180)
+    page.screenshot(path='out/stats-insights-dark.png')
+    page.click('#sv1')
+    page.wait_for_timeout(450)
+    page.screenshot(path='out/stats-jar-dark.png')
+    page.set_viewport_size(dict(width=320,height=680))
+    page.click('#sv2')
+    assert page.evaluate('document.body.scrollWidth<=320')
+    assert page.evaluate('window.haptics>0')
     assert not errors, errors
     print('UI tests passed')
     browser.close()

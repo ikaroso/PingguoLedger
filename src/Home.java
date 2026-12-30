@@ -7,12 +7,20 @@ import android.webkit.*;
 import android.view.*;
 import android.view.accessibility.AccessibilityManager;
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.hardware.*;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.widget.Toast;
 
-public class Home extends Activity {
+public class Home extends Activity implements SensorEventListener {
  WebView web;
  Book book;
  private long pendingReviewId;
+ private SensorManager sensors;
+ private Sensor tiltSensor;
+ private float gx,gy,lastGx,lastGy;
+ private long lastTiltMs;
+ private boolean usingAccel;
  private void captureIntent(Intent intent){
    if(intent==null)return;
    long id=intent.getLongExtra("review_id",0);
@@ -39,17 +47,59 @@ public class Home extends Activity {
    });
    web.addJavascriptInterface(new Bridge(),"Ledger");
    setContentView(web);
+   sensors=getSystemService(SensorManager.class);
+   if(sensors!=null){
+     tiltSensor=sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
+     if(tiltSensor==null){tiltSensor=sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);usingAccel=true;}
+   }
    web.loadUrl("file:///android_asset/index.html");
+ }
+ public void onAccuracyChanged(Sensor s,int accuracy){}
+ public void onSensorChanged(SensorEvent e){
+   if(web==null||isDestroyed())return;
+   float rx=e.values[0],ry=e.values[1],rz=e.values[2];
+   float mag=(float)Math.sqrt(rx*rx+ry*ry+rz*rz);
+   float shake=Math.max(0f,mag-13.2f);
+   if(usingAccel){
+     gx=gx*0.8f+rx*0.2f;gy=gy*0.8f+ry*0.2f;
+   }else{
+     gx=rx;gy=ry;
+   }
+   long now=android.os.SystemClock.elapsedRealtime();
+   if(now-lastTiltMs<33&&shake<2.2f)return;
+   if(shake<0.4f&&Math.abs(gx-lastGx)+Math.abs(gy-lastGy)<0.07f&&now-lastTiltMs<260)return;
+   lastTiltMs=now;lastGx=gx;lastGy=gy;
+   String js=String.format(java.util.Locale.US,"window.onTilt&&onTilt(%.2f,%.2f,%.2f)",gx,gy,shake);
+   web.evaluateJavascript(js,null);
+ }
+ private void vibrate(int style){
+   try{
+     Vibrator v=android.os.Build.VERSION.SDK_INT>=31
+       ?getSystemService(android.os.VibratorManager.class).getDefaultVibrator()
+       :getSystemService(Vibrator.class);
+     if(v==null||!v.hasVibrator())return;
+     if(style==2){
+       v.vibrate(VibrationEffect.createWaveform(new long[]{0,12,44,18},new int[]{0,90,0,150},-1));
+     }else if(android.os.Build.VERSION.SDK_INT>=29){
+       v.vibrate(VibrationEffect.createPredefined(style==1?VibrationEffect.EFFECT_CLICK:VibrationEffect.EFFECT_TICK));
+     }else{
+       v.vibrate(VibrationEffect.createOneShot(style==1?14:8,style==1?110:55));
+     }
+   }catch(Exception ignored){}
  }
  protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);captureIntent(intent);}
  protected void onResume(){
    super.onResume();
+   if(sensors!=null&&tiltSensor!=null)sensors.registerListener(this,tiltSensor,SensorManager.SENSOR_DELAY_GAME);
    if(!Diagnostics.notifications)Receipts.rebind(this);
    web.evaluateJavascript("window.refresh && refresh()",null);
    long reviewId=pendingReviewId;pendingReviewId=0;
    Prompt.resume(this,reviewId);
  }
- protected void onPause(){Prompt.pause(this);super.onPause();}
+ protected void onPause(){
+   if(sensors!=null)sensors.unregisterListener(this);
+   Prompt.pause(this);super.onPause();
+ }
  public void onBackPressed(){web.evaluateJavascript("window.back && back()",r->{if(!"true".equals(r))moveTaskToBack(true);});}
  private android.media.MediaPlayer player;
  private java.io.File sound(){return new java.io.File(getFilesDir(),"easter.audio");}
@@ -154,6 +204,7 @@ public class Home extends Activity {
        Toast.makeText(Home.this,"未找到本地文件选择器",Toast.LENGTH_SHORT).show();
      }
    });}
+   @JavascriptInterface public void haptic(int style){runOnUiThread(()->vibrate(style));}
    @JavascriptInterface public int totalBills(){return book.countBills();}
    @JavascriptInterface public void exportCsv(){runOnUiThread(()->{
      String stamp=Csv.format("yyyyMMdd_HHmmss").format(new java.util.Date());
