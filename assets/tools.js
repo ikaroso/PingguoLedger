@@ -100,8 +100,8 @@ function setMode(review){
 }
 function saveTimes(){
  const start=$('waitTime').value.trim(),end=$('closeTime').value.trim()
- if(![start,end].every(v=>/^\d+(\.\d)?$/.test(v))||+start>60||+end>600){
-   $('timingError').textContent='弹出延迟为 0–60 秒，收起时间为 0–600 秒，最多 1 位小数'
+ if(![start,end].every(v=>/^\d+(\.\d{1,2})?$/.test(v))||+start>60||+end>600){
+   $('timingError').textContent='弹出延迟为 0–60 秒，收起时间为 0–600 秒，最多 2 位小数'
    return
  }
  Ledger.configure(Ledger.review(),Math.round(+start*1000),Math.round(+end*1000))
@@ -113,8 +113,8 @@ function paymentOptions(){
  (review?'<p>每笔识别到的付款都会弹窗。已知金额和分类会自动填好，确认后才入账。点「稍后」可回首页处理。</p>':
  '<p>识别成功直接入账。已在待确认列表的付款仍需手动确认。</p><div class="row">识别失败时弹窗<button class="link" onclick="Ledger.togglePrompt(!Ledger.prompts());refresh()">'+(Ledger.prompts()?'已开启 · 关闭':'已关闭 · 开启')+'</button></div>')+
  '<div class="row"><button class="link" onclick="Ledger.settings(2)">'+(Ledger.overlay()?'悬浮窗已授权 ›':'授权悬浮窗 ›')+'</button><button class="link" onclick="Ledger.openPrompt(true)">立即预览</button></div></section>'+
- '<section class="box"><h3>付款弹窗时间</h3><label>延迟弹出<input type="number" inputmode="decimal" min="0" max="60" step="0.1" id="waitTime" value="'+Ledger.delay()/1000+'"> 秒</label>'+
- '<label>自动收起<input type="number" inputmode="decimal" min="0" max="600" step="0.1" id="closeTime" value="'+Ledger.timeout()/1000+'"> 秒</label>'+
+ '<section class="box"><h3>付款弹窗时间</h3><label>延迟弹出<input type="number" inputmode="decimal" min="0" max="60" step="0.01" id="waitTime" value="'+Ledger.delay()/1000+'"> 秒</label>'+
+ '<label>自动收起<input type="number" inputmode="decimal" min="0" max="600" step="0.01" id="closeTime" value="'+Ledger.timeout()/1000+'"> 秒</label>'+
  '<p>延迟填 0 立即弹出，收起填 0 常驻。开始填写后不会自动收起。超时只收起窗口，不会入账。</p><p id="timingError"></p><button class="primary wide" onclick="saveTimes()">保存时间</button></section>'
 }
 function checkWx(){const msg=Ledger.checkWechat();$('pending').textContent=msg;toast(msg)}
