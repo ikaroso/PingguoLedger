@@ -338,9 +338,18 @@ function save(){
  month=new Date(t.getFullYear(),t.getMonth(),1);done(current?'修改成功':'记账成功',cents,memo||category)
  }else $('err').textContent='保存失败，请检查存储空间'
 }
-$('sheet').addEventListener('click',e=>{
- if(e.target===$('sheet')&&$('sheet').dataset.dismiss==='backdrop')back()
+const sheet=$('sheet')
+let backdropDown=false
+function onBackdrop(e){
+ if(e.target!==sheet)return false
+ const {left,right,top,bottom}=sheet.getBoundingClientRect()
+ return e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom
+}
+sheet.addEventListener('pointerdown',e=>{backdropDown=onBackdrop(e)})
+sheet.addEventListener('click',e=>{
+ if(backdropDown&&onBackdrop(e))back()
+ backdropDown=false
 })
-$('sheet').addEventListener('close',()=>{delete $('sheet').dataset.dismiss})
+for(const name of ['close','pointercancel'])sheet.addEventListener(name,()=>{backdropDown=false})
 refresh()
 

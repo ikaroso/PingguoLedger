@@ -33,9 +33,38 @@ with sync_playwright() as driver:
     page.wait_for_timeout(380)
     page.screenshot(path='out/comic.png')
     page.click('.comic button')
+    def cancel_outside():
+        assert page.is_visible('#sheet')
+        page.mouse.click(195,10)
+        assert not page.is_visible('#sheet')
+
+    page.click('.add')
+    page.fill('#value','9')
+    page.fill('#note','取消测试')
+    sheet=page.locator('#sheet')
+    sheet.evaluate('s=>Promise.all(s.getAnimations().map(a=>a.finished))')
+    box=sheet.bounding_box()
+    top=box['y']
+    for point in [(195,top+14),(10,top+60),(380,top+60),(195,top+box['height']-12)]:
+        page.mouse.click(*point)
+        assert sheet.is_visible()
+    page.locator('#note').hover()
+    page.mouse.down()
+    page.mouse.move(195,10,steps=5)
+    page.mouse.up()
+    assert sheet.is_visible()
+    page.mouse.down()
+    page.mouse.move(10,top+60,steps=5)
+    page.mouse.up()
+    cancel_outside()
+    assert page.evaluate('Ledger.totalBills()')==0
     page.click('.gauge')
     page.fill('#cap','16')
     page.get_by_text('保存限额').click()
+    page.click('.gauge')
+    page.fill('#cap','99')
+    cancel_outside()
+    assert page.evaluate('Ledger.budget()')==1600
     page.click('.add')
     page.fill('#value','12.80')
     page.get_by_text("交通",exact=True).click()
@@ -76,8 +105,17 @@ with sync_playwright() as driver:
     assert not page.is_visible('#sheet')
     hold()
     assert '12.80' in page.inner_text('.removal')
+    before=page.evaluate('Ledger.rows(0,Infinity)')
+    cancel_outside()
+    assert page.evaluate('Ledger.rows(0,Infinity)')==before
+    hold()
     page.tap('#keep')
     assert page.locator('.bill').count()==1
+    page.click('.bill')
+    page.fill('#value','99')
+    page.fill('#note','取消修改')
+    cancel_outside()
+    assert page.evaluate('Ledger.rows(0,Infinity)')==before
     page.click('.bill')
     page.click('#plus')
     page.fill('#value','100')

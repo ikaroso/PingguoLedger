@@ -41,7 +41,6 @@ function surprise(){
  $('form').innerHTML='<div class="comic"><img src="surprise.webp" alt="小狗举着米饭，骑在长翅膀的鱼背上飞过小屋"><strong>曼波～</strong><button onclick="back()" aria-label="关闭">×</button></div><div class="row"><button class="link more" onclick="Ledger.play()">再听一次</button><button class="link more" onclick="back();Ledger.pickSound()">更换声音</button>'+(Ledger.hasSound()?'<button class="link more" onclick="Ledger.restoreSound();this.remove()">恢复默认</button>':'')+'</div>'
  $('sheet').classList.add('secret')
  $('sheet').addEventListener('close',()=>{$('sheet').classList.remove('secret');Ledger.silence()},{once:true})
- $('sheet').dataset.dismiss='backdrop'
  $('sheet').showModal()
  Ledger.play()
 }
@@ -108,7 +107,6 @@ function previewCsv(b){
  let confirm=false
  $('confirmCsv').onclick=()=>{if(!blocked){confirm=true;back()}}
  sheet.addEventListener('close',()=>Ledger.finishCsv(b.id,confirm),{once:true})
- sheet.dataset.dismiss='backdrop'
  sheet.showModal()
 }
 function exportLedger(){
@@ -127,7 +125,6 @@ function aboutDialog(){
    '<div class="aboutList">'+
    [['版本信息',verText],['应用包名',pkg||'cn.pingguo.ledger'],['系统要求','Android 8.0 及以上'],['数据与隐私','纯本地离线 · 无联网权限'],['开发者',APP_AUTHOR],['联系邮箱',APP_EMAIL]].map(([k,v])=>'<div class="row aboutItem"><small>'+k+'</small><span>'+escapeText(String(v))+'</span></div>').join('')+
    '</div><div class="row aboutActions"><button class="aboutCopy" onclick="copyEmail(this)">复制邮箱</button><button class="primary" onclick="back()">关闭</button></div></section>'
- $('sheet').dataset.dismiss='backdrop'
  $('sheet').showModal()
 }
 function copyEmail(btn){
