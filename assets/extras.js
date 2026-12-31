@@ -240,7 +240,7 @@ function statsPanel(cats,counts,out,rows){
  }).join('')
  return expenseDonut(sorted,out,'支出合计')+dailyTrend(rows)+'<div '+statAttrs('bars')+'>'+bars+'</div>'
 }
-const APP_FALLBACK=['2.3.4',43,'cn.pingguo.ledger']
+const APP_FALLBACK=['2.3.5',44,'cn.pingguo.ledger']
 const APP_AUTHOR='Yukai Ping',APP_EMAIL='pingyukai@foxmail.com'
 let copyTimer
 function appMeta(){

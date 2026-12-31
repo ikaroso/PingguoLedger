@@ -24,8 +24,9 @@ function shortStamp(ts){
 const escapeText=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const tones={__proto__:null,
  餐饮:'#df7f3c',交通:'#4688c7',购物:'#dc6672',居家:'#4b9b73',
- 服饰:'#b35d98',食品:'#76a134',个护:'#cc5867',通讯:'#4973b9',
- 娱乐:'#8b6fc7',医疗:'#3a9fa2',学习:'#c4922f',其他:'#738781',
+ 服饰:'#b35d98',食品:'#76a134',学习:'#c4922f',通讯:'#4973b9',
+ 娱乐:'#8b6fc7',医疗:'#3a9fa2',投资:'#d45b4b',其他:'#738781',
+ 个护:'#cc5867',
  工资:'#279668',奖金:'#d48a2c',兼职:'#547fc2'
 }
 const catColor=c=>tones[c.split('·')[0]]||'#246d58'
@@ -57,6 +58,7 @@ const paths={__proto__:null,
  居家:'M2 11L12 3L22 11M5 10V21H10V15H14V21H19V10',
  服饰:'M8 3Q12 9 16 3L22 7L19 12L17 11V21H7V11L5 12L2 7Z',
  食品:'M12 8C1 2 2 19 9 21L12 20L15 21C22 19 23 2 12 8ZM12 8Q11 2 17 2Q17 6 12 8',
+ 投资:'M3 17L9 11L13 15L21 7M15 7H21V13M4 21H20',
  个护:'M7 9H17V21H7ZM10 9V6H14V9M12 6V3H17L19 5M10 14H14',
  通讯:'M5 9Q12 2 19 9M2 6Q12 -3 22 6M8 12Q12 8 16 12M12 15V22M9 22H15',
  娱乐:'M9 17V5L20 3V15M9 17a3 3 0 1 1 -3 -3H9M20 15a3 3 0 1 1 -3 -3H20',
@@ -329,7 +331,7 @@ function choose(s,c){
  sign=s
  locked=!!c
  category=c||'其他'
- const list=s<0?['餐饮','交通','购物','居家','服饰','食品','个护','通讯','娱乐','医疗','学习','其他']:['工资','奖金','兼职','其他']
+ const list=s<0?['餐饮','交通','购物','居家','服饰','食品','学习','通讯','娱乐','医疗','投资','其他']:['工资','奖金','兼职','其他']
  $('minus').className=s<0?'active':'';$('plus').className=s>0?'active':''
  $('cats').innerHTML=list.map(k=>'<button style="--tone:'+catColor(k)+'" onclick="haptic(0);choose(sign,this.textContent)">'+icon(k)+k+'</button>').join('')
  infer(false)

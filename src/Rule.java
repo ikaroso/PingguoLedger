@@ -180,13 +180,13 @@ class Rule {
    Pattern.compile("餐|饭|咖啡|奶茶|面馆|外卖|小吃|烧烤"),
    Pattern.compile("地铁|公交|滴滴|打车|停车|加油|火车"),
    Pattern.compile("服饰|衣服|鞋履"),Pattern.compile("食品|生鲜|买菜"),
-   Pattern.compile("个护|护肤"),Pattern.compile("通讯|宽带"),
+   Pattern.compile("投资|理财|定投|(?<!公积)基金|股票|证券"),Pattern.compile("通讯|宽带"),
    Pattern.compile("超市|商城|便利店|淘宝|京东"),
    Pattern.compile("房租|水费|电费|物业"),
    Pattern.compile("电影|游戏|娱乐"),
    Pattern.compile("药房|医院|门诊"),
    Pattern.compile("书店|课程|学费")};
- private static final String[] names={"餐饮","交通","服饰","食品","个护","通讯","购物","居家","娱乐","医疗","学习"};
+ private static final String[] names={"餐饮","交通","服饰","食品","投资","通讯","购物","居家","娱乐","医疗","学习"};
  static String category(String s){
    String guess=Smart.classify(s,-1,false);
    int dot=guess.indexOf('·');if(dot>=0)guess=guess.substring(0,dot);

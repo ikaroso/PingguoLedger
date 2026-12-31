@@ -10,7 +10,7 @@ with sync_playwright() as driver:
       revision:()=>String(window.rev||0),setSensorActive:v=>{window.sensor=v;window.sensorChanges=(window.sensorChanges||0)+1},inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['2.3.4',43,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['2.3.5',44,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length,size:Array.from(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).slice(16,24))};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
@@ -221,7 +221,7 @@ with sync_playwright() as driver:
     assert not page.inner_text('#suggestion').strip()
     assert '根据备注自动分类' not in page.inner_text('#form')
     page.screenshot(path='out/add-clean.png')
-    assert page.locator('#cats button').all_text_contents()=='餐饮 交通 购物 居家 服饰 食品 个护 通讯 娱乐 医疗 学习 其他'.split()
+    assert page.locator('#cats button').all_text_contents()=='餐饮 交通 购物 居家 服饰 食品 学习 通讯 娱乐 医疗 投资 其他'.split()
     assert not page.locator('.cardSheen').count()
     page.fill('#note','200 山姆')
     assert page.input_value('#value')=='200'
@@ -473,7 +473,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','2.3.4','Build 43','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','2.3.5','Build 44','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -544,7 +544,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v2.3.4' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v2.3.5' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -928,7 +928,7 @@ with sync_playwright() as driver:
     assert page.evaluate('window.haptics>0')
     page.evaluate('''()=>{
       const t=+new Date(2026,11,1,12,30,59,789)
-      window.sampleRows=[[1,-29,'食品','苹果','<b>渠道</b>',t,0],[2,0,'服饰','外套','手动',t,0],[3,0,'个护','理发','手动',t,0]]
+      window.sampleRows=[[1,-29,'食品','苹果','<b>渠道</b>',t,0],[2,0,'服饰','外套','手动',t,0],[3,0,'投资','定投','手动',t,0]]
       Ledger.rows=(s,e)=>JSON.stringify(sampleRows.filter(r=>s<=r[5]&&r[5]<e))
       Ledger.save=(id,n,c,note,time)=>{window.saved=[c,time];return true}
       Ledger.pin=(id,on)=>{sampleRows.find(r=>r[0]===id)[6]=on?100+id:0;return true}

@@ -345,7 +345,7 @@ final class Prompt {
    form.addView(cash,fieldGap);
    Spinner category=new Spinner(themed);
    ArrayAdapter<String> adapter=new ArrayAdapter<>(themed,android.R.layout.simple_spinner_item,
-     new String[]{"自动分类","餐饮","交通","购物","居家","服饰","食品","个护","通讯","娱乐","医疗","学习","其他"});
+     new String[]{"自动分类","餐饮","交通","购物","居家","服饰","食品","学习","通讯","娱乐","医疗","投资","其他"});
    adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
    category.setAdapter(adapter);if(item.known)select(category,item.category);
    category.setBackground(round(fieldBg,dp*2/3));category.setPadding(dp/2,0,dp/2,0);
