@@ -790,9 +790,44 @@ with sync_playwright() as driver:
         print('Insertion:',count,'rows, canvas CSS px',size,'observed ms',duration)
         assert duration>=650+(count-1)*130
         cleaned()
-    page.evaluate('submitBill(0,false)')
+    page.click('.add')
+    for width,height in [(320,680),(390,844)]:
+        page.set_viewport_size(dict(width=width,height=height))
+        for scheme in ('dark','light'):
+            page.emulate_media(color_scheme=scheme)
+            sizes=sheet.evaluate("""s=>{
+              syncTheme()
+              const head=s.querySelector('.editHead'), quick=head.querySelector('#quickSave')
+              const tabs=head.querySelector('.tabs'), cancel=head.querySelector('.cancelBtn')
+              const [a,b,c]=[tabs,quick,cancel].map(el=>el.getBoundingClientRect())
+              const style=getComputedStyle(quick), primary=getComputedStyle(s.querySelector('.primary'))
+              return {width:b.width,cancel:c.width,height:b.height,color:style.color,
+                matchesPrimary:style.backgroundColor===primary.backgroundColor && style.color===primary.color,
+                ordered:a.right<b.left && b.right<c.left && a.y===b.y && b.y<c.bottom && c.y<b.bottom,
+                fits:[s,head,...head.querySelectorAll('button')].every(el=>el.scrollWidth<=el.clientWidth),
+                nowrap:style.whiteSpace==='nowrap' && style.justifyContent==='center'}
+            }""")
+            print(width,scheme,'quickSave CSS px',sizes)
+            assert sizes['ordered'] and sizes['fits'] and sizes['nowrap']
+            assert sizes['width']>3*sizes['cancel'] and sizes['height']==44
+            assert sizes['matchesPrimary'] and sizes['color']==('rgb(11, 36, 28)' if scheme=='dark' else 'rgb(255, 255, 255)')
+    assert page.inner_text('#quickSave')=='确认'
+    page.click('#quickSave')
+    assert sheet.is_visible() and '请输入有效金额' in page.inner_text('#err')
+    assert page.evaluate('fxRows.length')==0
+    page.fill('#value','12')
+    page.click('#quickSave')
     running(1)
+    assert '记账成功' in page.inner_text('#toast') and not sheet.is_visible()
+    assert page.evaluate('fxRows.map(r=>r.slice(0,2))')==[[1,-1200]]
     finished()
+    page.click('.bill[data-id="1"]')
+    assert page.is_visible('#delete') and page.is_visible('#form .primary')
+    page.fill('#value','13')
+    page.click('#quickSave')
+    assert '修改成功' in page.inner_text('#toast') and not sheet.is_visible()
+    assert page.evaluate('fxRows.map(r=>r.slice(0,2))')==[[1,-1300]]
+    assert not page.locator('.fxCanvas').count()
     # A hidden save must survive both visibility and modal deferral.
     page.evaluate('''()=>{
       Object.defineProperty(document,'hidden',{value:true,configurable:true})

@@ -61,8 +61,8 @@ p{margin:7px 0;line-height:1.7}
 nav{position:fixed;bottom:0;left:0;right:0;background:var(--nav-bg);border-top:1px solid var(--line);padding:10px clamp(12px,5vw,32px) 14px;box-shadow:0 -4px 20px #1331280a}
 nav button{color:var(--sub);flex-direction:column;gap:2px;font-size:12px;min-width:50px}
 .active{color:var(--green);font-weight:700}
-.add,.primary{background:var(--green);font-size:15.5px;color:#fff;border-radius:26px;font-weight:700;padding:0 24px;min-height:48px}
-.dark .primary{color:#0b241c}
+.add,.primary,.quickSave{background:var(--green);font-size:15.5px;color:#fff;border-radius:26px;font-weight:700;padding:0 24px;min-height:48px}
+.dark .primary,.dark .quickSave{color:#0b241c}
 .add{background:var(--lime);color:var(--lime-ink);white-space:nowrap;padding-inline:clamp(12px,calc(20vw - 52px),24px);box-shadow:0 4px 14px #72b34633}
 .bill{transition:background .15s;width:100%;text-align:left;min-height:70px;gap:12px;padding:4px 0}
 .fxCanvas{position:fixed;pointer-events:none;z-index:20}
@@ -90,6 +90,8 @@ dialog{margin:auto auto 0;width:100%;max-width:min(600px,100%);max-height:94vh;b
 dialog:not(.secret)::before{content:'';display:block;width:38px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 14px}
 dialog::backdrop{background:var(--backdrop);}
 @keyframes appear{from{transform:translateY(12px);opacity:.4}}
+.editHead .tabs,.editHead .cancelBtn{flex:none;white-space:nowrap}
+.quickSave{flex:1;min-width:0;min-height:44px;padding:0 14px;border-radius:22px;white-space:nowrap}
 .tabs{display:flex;gap:4px;background:var(--surface-soft);padding:4px;border-radius:16px}
 .tabs button{min-height:36px;width:72px;border-radius:12px;color:var(--sub);font-weight:500}
 .tabs .active{background:var(--surface);color:var(--green);font-weight:700;box-shadow:0 1px 4px #13312814}
@@ -370,6 +372,8 @@ dialog.secret{margin:auto;width:91%;max-width:420px;padding:10px 10px 0;border-r
 .aboutCopy{min-height:48px;border-radius:26px;background:var(--green-tint);color:var(--green-ink);font-weight:700;font-size:15px}
 .aboutCopy.copied{background:var(--lime);color:var(--lime-ink)}
 @media(max-width:360px){
+ .editHead{gap:6px}
+ .editHead .tabs button{width:58px}
  strong{font-size:16.5px;gap:5px}
  header{padding-inline:12px}
  #auto{padding:0 8px;gap:5px;font-size:12px}
