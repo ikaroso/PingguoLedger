@@ -82,6 +82,7 @@ nav button{color:var(--sub);flex-direction:column;gap:2px;font-size:12px;min-wid
 .billWrap.swiped.armed .bill{transform:translateX(-104px)}
 .swiping .bill{transition:none}
 .fxCanvas{position:fixed;pointer-events:none;z-index:20}
+.shatterCanvas{z-index:22}
 .bill.condensing{min-height:0;padding-block:0;overflow:hidden;transition:none}
 @media(prefers-reduced-motion:reduce){
  .fxCanvas{display:none}

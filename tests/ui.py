@@ -10,7 +10,7 @@ with sync_playwright() as driver:
       revision:()=>String(window.rev||0),setSensorActive:v=>{window.sensor=v;window.sensorChanges=(window.sensorChanges||0)+1},inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['2.3.1',40,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['2.3.2',41,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length,size:Array.from(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).slice(16,24))};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
@@ -457,7 +457,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','2.3.1','Build 40','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','2.3.2','Build 41','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -528,7 +528,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v2.3.1' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v2.3.2' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -1346,6 +1346,112 @@ with sync_playwright() as driver:
     page.evaluate("window.name='cold-add'")
     page.reload()
     check_quick_add()
+
+    # Delete commits synchronously. Only the old slot survives as a transient overlay.
+    page.evaluate("window.name=''")
+    page.reload()
+    page.set_viewport_size(dict(width=390,height=844))
+    page.emulate_media(reduced_motion='no-preference')
+    def seed_delete(n=2):
+        page.evaluate("""n=>{
+          window.deleteRows=Array.from({length:n},(_,i)=>[i+1,i?-200:500,i?'交通':'工资','','手动',Date.now(),!i])
+          Ledger.rows=()=>JSON.stringify(deleteRows)
+          Ledger.totalBills=()=>deleteRows.length
+          Ledger.remove=id=>{deleteRows=deleteRows.filter(r=>r[0]!==id);return true}
+          go(0)
+        }""",n)
+    def exploding():
+        assert page.evaluate("""()=>{
+          window.surface=document.querySelector('.shatterCanvas')
+          if(!surface||!cancelShatter||document.querySelectorAll('.shatterCanvas').length!==1)return false
+          const r=surface.getBoundingClientRect()
+          window.started=performance.now()
+          window.elapsed=0
+          const captured=surface
+          const watch=new MutationObserver(()=>{
+            if(captured.isConnected)return
+            if(surface===captured)elapsed=performance.now()-started
+            watch.disconnect()
+          })
+          watch.observe(document.body,{childList:true})
+          return r.left===0&&r.right===innerWidth&&r.top>=0&&r.bottom<=innerHeight&&
+            r.height<innerHeight&&surface.width<=2*r.width&&surface.height<=2*r.height+1&&
+            surface.getAttribute('aria-hidden')==='true'&&getComputedStyle(surface).pointerEvents==='none'
+        }""")
+    def released(natural=False):
+        page.wait_for_function("""()=>!document.querySelector('.shatterCanvas') &&
+          !surface.width && !surface.height && cancelShatter===null""",timeout=1600 if natural else 400)
+        if natural:
+            assert page.evaluate('elapsed>520&&elapsed<1100'), page.evaluate('elapsed')
+    def confirm_delete():
+        page.tap('#delete')
+        assert page.inner_text('#delete')=='确认删除'
+        page.tap('#delete')
+    for scheme in ('dark','light'):
+        page.emulate_media(color_scheme=scheme)
+        seed_delete(3)
+        arm(2)
+        page.tap('.armed .billDel')
+        exploding()
+        assert page.evaluate("""()=>Ledger.totalBills()===2&&$('count').textContent==='共 2 笔'&&
+          document.querySelector('.total').textContent==='¥2.00'&&$('toast').textContent==='已删除'""")
+        page.wait_for_timeout(170)
+        assert page.evaluate("""()=>surface.getContext('2d').getImageData(0,0,surface.width,surface.height)
+          .data.some((v,i)=>i%4===3&&v>0)""")
+        released(True)
+    seed_delete()
+    hold()
+    assert page.locator('.removal').is_visible()
+    confirm_delete()
+    exploding()
+    assert page.evaluate('deleteRows.length===1&&deleteRows[0][0]===2')
+    released(True)
+    page.tap('.bill')
+    confirm_delete()
+    exploding()
+    assert page.locator('.empty').is_visible()
+    released(True)
+    seed_delete(1)
+    page.evaluate('go(1);edit(1)')
+    confirm_delete()
+    assert page.evaluate("tab===1&&!deleteRows.length&&!document.querySelector('.shatterCanvas')&&cancelShatter===null")
+
+    # Bypass gesture delays to exercise two confirmations within one frame.
+    page.evaluate("""()=>{window.erase=id=>{edit(id);removeBill();removeBill()}}""")
+    seed_delete()
+    assert page.evaluate("""()=>{
+      erase(1)
+      const first=document.querySelector('.shatterCanvas')
+      erase(2)
+      return first&&!first.isConnected&&!first.width&&!first.height&&!deleteRows.length
+    }""")
+    exploding()
+    released(True)
+    for interrupt in ('refresh()', 'renderRows()', 'window.scrollBy(0,60)', 'edit(2)',
+                      'surface.remove()', 'hidden', 'resize', 'reduce'):
+        seed_delete(24)
+        assert page.evaluate('captureShatter(24,false)===null')
+        page.evaluate('erase(1)')
+        exploding()
+        if interrupt=='hidden':
+            page.evaluate("""Object.defineProperty(document,'hidden',{value:true,configurable:true})
+              document.dispatchEvent(new Event('visibilitychange'))""")
+            assert page.evaluate('captureShatter(2,false)===null')
+            page.evaluate('delete document.hidden')
+        elif interrupt=='resize':
+            page.set_viewport_size(dict(width=390,height=900))
+            page.wait_for_timeout(100)
+            assert page.evaluate('surface.isConnected&&!!cancelShatter')
+            page.set_viewport_size(dict(width=380,height=844))
+        elif interrupt=='reduce':
+            page.emulate_media(reduced_motion='reduce')
+        else:
+            page.evaluate(interrupt)
+        released()
+        if sheet.is_visible():
+            page.evaluate('back()')
+    page.evaluate('erase(2)')
+    assert page.evaluate("deleteRows.length===22&&!cancelShatter&&!document.querySelector('.shatterCanvas')")
     assert not errors, errors
     print('UI tests passed')
     browser.close()

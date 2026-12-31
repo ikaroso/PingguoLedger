@@ -118,6 +118,7 @@ $('sheet').addEventListener('close',()=>{
  if(resumePending){resumePending=false;syncResume()}
 })
 function refresh(status=updateStatus()){
+ stopShatterFx()
  resumePending=false
  resetSwipe()
  clearTimeout(searchTimer)
@@ -347,8 +348,12 @@ function toast(msg,duration=1500){
 }
 function removeBill(){
  if($('delete').textContent==='删除'){$('delete').textContent='确认删除';$('delete').classList.add('armed');return}
+ const shot=captureShatter(current[0],false)
  if(Ledger.remove(current[0])){
-   back();refresh();toast('已删除')
+   blurActiveInput()
+   if(Ledger.hideKeyboard)Ledger.hideKeyboard()
+   back();haptic(1);refresh();toast('已删除')
+   if(shot)startShatterFx(shot)
  }else $('err').textContent='删除失败，请刷新后重试'
 }
 function billActions(id){
@@ -395,9 +400,11 @@ function swipeDelete(id){
    haptic(0)
    return
  }
+ const shot=captureShatter(id,true)
  closeSwipe()
  if(!Ledger.remove(id)){toast('删除失败，请刷新后重试');return}
  haptic(1);refresh();toast('已删除')
+ if(shot)startShatterFx(shot)
 }
 // Chromium can suppress the first synthetic click after a horizontal fling.
 // Only handle a stationary single-finger tap that ends inside the exposed action.

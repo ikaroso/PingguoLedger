@@ -14,6 +14,7 @@ function toggleDay(k){
  renderRows()
 }
 function renderRows(){
+ stopShatterFx()
  if(!$('results')||tab!==0)return
  resetSwipe()
  stopInsertFx()

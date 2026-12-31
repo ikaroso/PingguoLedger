@@ -227,7 +227,199 @@ function clearFresh(){
  stopInsertFx()
  if(Ledger.takeFreshExpenses)Ledger.takeFreshExpenses(0,0,true)
 }
-listenPref(motionPref,()=>{if(reducedMotion())clearFresh()})
+listenPref(motionPref,()=>{if(reducedMotion()){stopShatterFx();clearFresh()}})
+
+const shatterDuration=680
+let cancelShatter=null
+function stopShatterFx(){
+ if(cancelShatter)cancelShatter()
+}
+function captureShatter(id,fromSwipe){
+ if(tab!==0||document.hidden||reducedMotion())return null
+ const wrap=document.querySelector('.billWrap[data-id="'+id+'"]')
+ const row=wrap&&wrap.querySelector('.bill')
+ if(!row)return null
+ const rect=wrap.getBoundingClientRect(),navTop=document.querySelector('nav').getBoundingClientRect().top
+ if(!rect.width||!rect.height||rect.bottom<=0||rect.top>=navTop)return null
+ const ic=row.querySelector('.ic'),amt=row.querySelector('b')
+ const delRect=fromSwipe?wrap.querySelector('.billDel').getBoundingClientRect():null
+ return {rect,fromSwipe,delRect,icRect:ic.getBoundingClientRect(),amtRect:amt.getBoundingClientRect(),
+   dark:document.documentElement.classList.contains('dark'),income:amt.classList.contains('income'),
+   tone:getComputedStyle(ic).getPropertyValue('--ic-fg').trim()||'#135e4d',surface:getComputedStyle(row).backgroundColor,
+   ox:fromSwipe?rect.right-Math.min(delRect.width*.65,rect.width*.28):rect.left+rect.width*.42,
+   oy:rect.top+rect.height*.5}
+}
+// Integrate drag analytically so fragments and their debris meet even on slow frames.
+function flight(seconds){return (1-Math.exp(-3.6*seconds))/3.6}
+function shatterGeometry({rect,ox,oy,icRect,amtRect,delRect,income,tone,surface,dark}){
+ const rand=Math.random,jitter=()=>rand()*2-1
+ const shards=[],cracks=[],debris=[],grid=[]
+ const accent=income?'#34bf89':dark?'#ffb87b':'#d67938'
+ const far=Math.max(ox-rect.left,rect.right-ox)
+ function triangle(a,b,c){
+   const x=(a.x+b.x+c.x)/3,y=(a.y+b.y+c.y)/3
+   const path=new Path2D()
+   path.moveTo(a.x-x,a.y-y);path.lineTo(b.x-x,b.y-y);path.lineTo(c.x-x,c.y-y);path.closePath()
+   const dx=x-ox,dy=y-oy,angle=Math.atan2(dy*3,dx)+jitter()*.42
+   const speed=180+rand()*330
+   const delay=35+55*Math.min(1,Math.hypot(dx,dy)/far)
+   // Narrow glyphs can lie between centroids. Include shards crossing their bounds.
+   const inside=r=>x>=r.left&&x<=r.right&&Math.max(a.y,b.y,c.y)>r.top&&Math.min(a.y,b.y,c.y)<r.bottom
+   const color=delRect&&inside(delRect)?(rand()<.5?'#d63d35':'#ed7155'):
+     inside(icRect)?tone:inside(amtRect)?accent:surface
+   shards.push({x,y,path,color,delay,life:310+rand()*60,
+     vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed*.72-100,
+     omega:jitter()*15,flip:(9+rand()*16)})
+ }
+ // Shared vertices keep both diagonals and the outer silhouette watertight.
+ for(let j=0;j<=2;j++){
+   const line=[]
+   for(let i=0;i<=8;i++)line.push({
+     x:rect.left+rect.width*(i+(i&&i<8?jitter()*.23:0))/8,
+     y:rect.top+rect.height*(j+(j===1?jitter()*.36:0))/2})
+   grid.push(line)
+ }
+ for(let j=0;j<2;j++)for(let i=0;i<8;i++){
+   const a=grid[j][i],b=grid[j][i+1],c=grid[j+1][i+1],d=grid[j+1][i]
+   if(rand()<.5){triangle(a,b,c);triangle(a,c,d)}
+   else{triangle(a,b,d);triangle(b,c,d)}
+ }
+ for(let i=0;i<7;i++){
+   const angle=(i+jitter()*.28)*2*Math.PI/7
+   const dx=Math.cos(angle),dy=Math.sin(angle)
+   const length=Math.min((dx>0?rect.right-ox:ox-rect.left)/Math.abs(dx),rect.height*.5/Math.abs(dy))
+   const path=new Path2D()
+   path.moveTo(ox,oy)
+   for(let k=1;k<=6;k++){
+     const r=length*k/6,bend=k===6?0:jitter()*5
+     path.lineTo(ox+dx*r-dy*bend,oy+dy*r+dx*bend)
+   }
+   cracks.push({path,length,dash:[0,length*2]})
+ }
+ const colors=['#ed5640','#ffad3b',tone,accent]
+ for(let i=0;i<56;i++){
+   const spark=i<18,dust=i>=40,s=shards[i%32]
+   const age=spark?0:s.life*(.5+rand()*.25),t=age/1000
+   const delay=spark?120+rand()*65:s.delay+age
+   const angle=spark?i*2.4:Math.atan2(s.vy,s.vx)+jitter()*1.2
+   const speed=spark?420+rand()*430:dust?35+rand()*65:110+rand()*190
+   debris.push({spark,dust,delay,life:dust?shatterDuration-delay:spark?175+rand()*90:260+rand()*80,
+     x:spark?ox:s.x+s.vx*flight(t),y:spark?oy:s.y+s.vy*flight(t)+310*t*t,
+     vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed*.68-30,
+     color:colors[i%4],size:dust?.6+rand()*.8:1.8+rand()*2,spin:jitter()*24})
+ }
+ return {shards,cracks,debris}
+}
+function startShatterFx(shot){
+ stopShatterFx()
+ if(!shot||document.hidden||reducedMotion())return
+ const {rect,ox,oy,dark,tone}=shot,startW=innerWidth,initialY=scrollY
+ const top=Math.max(0,rect.top-96),end=Math.min(innerHeight,rect.bottom+148)
+ const canvas=document.createElement('canvas'),dpr=Math.min(devicePixelRatio||1,2)
+ canvas.className='fxCanvas shatterCanvas';canvas.setAttribute('aria-hidden','true')
+ canvas.style.cssText='left:0;top:'+top+'px;width:'+startW+'px;height:'+(end-top)+'px'
+ canvas.width=Math.floor(startW*dpr);canvas.height=Math.floor((end-top)*dpr)
+ const ctx=canvas.getContext('2d')
+ if(!ctx){canvas.width=canvas.height=0;return}
+ ctx.scale(dpr,dpr);ctx.translate(0,-top)
+ const {shards,cracks,debris}=shatterGeometry(shot)
+ const glow=ctx.createRadialGradient(ox,oy,0,ox,oy,66)
+ glow.addColorStop(0,'white');glow.addColorStop(.35,'#ffcb72cc');glow.addColorStop(1,'#ff773300')
+ const edge=dark?'#9cf3da':'#67877f',blend=dark?'lighter':'source-over'
+ function impact(ms){
+   ctx.save()
+   if(ms<115){
+     ctx.globalAlpha=1-ms/115
+     ctx.fillStyle=glow;ctx.fillRect(ox-66,oy-66,132,132)
+     ctx.strokeStyle=dark?'white':'#ffefba'
+     ctx.lineWidth=1.6
+     for(const crack of cracks){
+       crack.dash[0]=crack.length*1.5*Math.min(1,ms/75)
+       ctx.setLineDash(crack.dash)
+       ctx.stroke(crack.path)
+     }
+     ctx.setLineDash(solid)
+   }
+   ctx.globalCompositeOperation=blend
+   for(let i=0;i<2;i++){
+     const u=(ms-20-i*32)/(220-i*32)
+     if(u<0||u>=1)continue
+     ctx.globalAlpha=(1-u)*.85;ctx.lineWidth=4-3.6*u
+     ctx.strokeStyle=i?tone:'#ff9855'
+     ctx.beginPath();ctx.arc(ox,oy,12+93*u*(2-u),0,2*Math.PI);ctx.stroke()
+   }
+   ctx.restore()
+ }
+ const solid=[]
+ function draw(ms){
+   ctx.clearRect(0,top,startW,end-top)
+   for(const s of shards){
+     const age=Math.max(0,ms-s.delay),t=age/1000
+     if(age>=s.life)continue
+     const fade=Math.min(1,(1-age/s.life)*2.4),flip=Math.cos(t*s.flip),travel=flight(t)
+     ctx.save()
+     ctx.translate(s.x+s.vx*travel,s.y+s.vy*travel+310*t*t)
+     ctx.rotate(t*s.omega);ctx.scale(fade*flip,fade)
+     ctx.globalAlpha=fade;ctx.fillStyle=s.color;ctx.fill(s.path)
+     ctx.strokeStyle=edge;ctx.stroke(s.path)
+     ctx.globalAlpha=fade*(1-Math.abs(flip))*.75
+     ctx.fillStyle='white';ctx.fill(s.path)
+     ctx.restore()
+   }
+   if(ms<240)impact(ms)
+   for(const p of debris){
+     const age=ms-p.delay,u=age/p.life
+     if(u<0||u>=1)continue
+     const t=age/1000,g=p.dust?100:620,travel=flight(t)
+     ctx.save()
+     ctx.translate(p.x+p.vx*travel,p.y+p.vy*travel+g*t*t/2)
+     ctx.globalAlpha=1-u
+     if(p.spark){
+       const drag=Math.exp(-3.6*t)
+       ctx.globalCompositeOperation=blend;ctx.strokeStyle=p.color;ctx.lineWidth=1.6-u
+       ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-p.vx*drag*.024,-(p.vy*drag+g*t)*.024);ctx.stroke()
+     }else if(p.dust){
+       ctx.globalAlpha*=.65+.35*Math.sin(t*45+p.spin)
+       ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(0,0,p.size,0,2*Math.PI);ctx.fill()
+     }else{
+       ctx.rotate(t*p.spin);ctx.scale(p.size,p.size*Math.cos(t*18))
+       ctx.fillStyle=p.color;ctx.beginPath();ctx.moveTo(-1,-.6);ctx.lineTo(1,0);ctx.lineTo(-.4,1);ctx.fill()
+     }
+     ctx.restore()
+   }
+ }
+ let frame=0
+ function cleanup(){
+   cancelAnimationFrame(frame)
+   observer.disconnect()
+   window.removeEventListener('scroll',onScroll)
+   window.removeEventListener('resize',onResize)
+   document.removeEventListener('visibilitychange',onVisibility)
+   canvas.width=0;canvas.height=0;canvas.remove()
+   cancelShatter=null
+ }
+ function onScroll(){if(scrollY!==initialY)cleanup()}
+ function onResize(){if(innerWidth!==startW)cleanup()}
+ function onVisibility(){if(document.hidden)cleanup()}
+ const observer=new MutationObserver(()=>{
+   if(fxSheet.open||!canvas.isConnected)cleanup()
+ })
+ document.body.append(canvas)
+ observer.observe(fxSheet,{attributes:true,attributeFilter:['open']})
+ observer.observe(document.body,{childList:true})
+ window.addEventListener('scroll',onScroll,{passive:true})
+ window.addEventListener('resize',onResize)
+ document.addEventListener('visibilitychange',onVisibility)
+ cancelShatter=cleanup
+ const start=performance.now()
+ function tick(){
+   const ms=performance.now()-start
+   if(ms>=shatterDuration){cleanup();return}
+   draw(ms)
+   frame=requestAnimationFrame(tick)
+ }
+ tick()
+}
 function freshIds(){
  if(!fxInsertOn()||reducedMotion()){clearFresh();return []}
  const waiting=!viewportTimedOut&&keyboardOpen()
