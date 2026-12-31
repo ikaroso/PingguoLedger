@@ -2,6 +2,9 @@ package cn.pingguo.ledger;
 import android.app.*;
 import android.content.*;
 import android.os.Bundle;
+import android.os.PowerManager;
+import android.content.res.Configuration;
+import java.io.File;
 import android.provider.Settings;
 import android.webkit.*;
 import android.view.*;
@@ -18,10 +21,35 @@ public class Home extends Activity implements SensorEventListener {
  private long pendingReviewId;
  private SensorManager sensors;
  private Sensor tiltSensor;
- private float gx,gy,gz,lastGx,lastGy;
- private long lastTiltMs;
- private boolean gravityInit;
- private volatile byte[] pendingPng;
+ private float gx,gy,lastGx,lastGy;
+ private boolean resumed,windowFocused,sensorWanted,listening,gravityInit;
+ private PowerManager pm;
+ private volatile boolean dark;
+ private boolean destroying;
+ private final BroadcastReceiver powerChange=new BroadcastReceiver(){
+   public void onReceive(Context c,Intent i){syncSensor();}
+ };
+ private File pendingPng;
+ private void applySystemBars(Configuration cfg){
+   dark=(cfg.uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+   int bg=dark?0xff0f1714:0xfff4f6f1;
+   getWindow().setStatusBarColor(bg);
+   getWindow().setNavigationBarColor(dark?0xff18231f:0xffffffff);
+   View decor=getWindow().getDecorView();
+   int flags=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+   int current=decor.getSystemUiVisibility();
+   decor.setSystemUiVisibility(dark?current&~flags:current|flags);
+   web.setBackgroundColor(bg);
+ }
+ public void onConfigurationChanged(Configuration cfg){
+   super.onConfigurationChanged(cfg);
+   applySystemBars(cfg);
+   web.evaluateJavascript("window.syncTheme&&syncTheme()",null);
+ }
+ protected void onSaveInstanceState(Bundle state){
+   super.onSaveInstanceState(state);
+   if(pendingPng!=null)state.putString("poster",pendingPng.getName());
+ }
  private void captureIntent(Intent intent){
    if(intent==null)return;
    long id=intent.getLongExtra("review_id",0);
@@ -30,13 +58,18 @@ public class Home extends Activity implements SensorEventListener {
  protected void onCreate(Bundle state){
    super.onCreate(state);
    captureIntent(getIntent());
-   boolean dark=(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
-   getWindow().setStatusBarColor(dark?0xff0f1714:0xfff4f6f1);
-   getWindow().setNavigationBarColor(dark?0xff18231f:0xffffffff);
-   if(!dark)getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
    book=Book.of(this);
    web=new WebView(this);
-   web.setBackgroundColor(dark?0xff0f1714:0xfff4f6f1);
+   applySystemBars(getResources().getConfiguration());
+   String name=state==null?null:state.getString("poster");
+   if(name!=null)pendingPng=new File(getCacheDir(),name);
+   File[] files=getCacheDir().listFiles((dir,n)->n.startsWith("poster_")&&n.endsWith(".png"));
+   if(files!=null)for(File file:files)
+     if(!file.equals(pendingPng)&&System.currentTimeMillis()-file.lastModified()>600000)file.delete();
+   pm=getSystemService(PowerManager.class);
+   IntentFilter powerFilter=new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+   if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(powerChange,powerFilter,RECEIVER_NOT_EXPORTED);
+   else registerReceiver(powerChange,powerFilter);
    WebSettings s=web.getSettings();
    s.setJavaScriptEnabled(true);
    s.setDomStorageEnabled(true);
@@ -54,24 +87,32 @@ public class Home extends Activity implements SensorEventListener {
    web.loadUrl("file:///android_asset/index.html");
  }
  public void onAccuracyChanged(Sensor s,int accuracy){}
- public void onSensorChanged(SensorEvent e){
-   if(web==null||isDestroyed()||isFinishing())return;
-   float rx=e.values[0],ry=e.values[1],rz=e.values[2];
-   float shake=0f;
-   if(!gravityInit){
-     gx=rx;gy=ry;gz=rz;gravityInit=true;
-   }else{
-     gx=gx*0.82f+rx*0.18f;gy=gy*0.82f+ry*0.18f;gz=gz*0.82f+rz*0.18f;
-     float lx=rx-gx,ly=ry-gy,lz=rz-gz;
-     float lin=(float)Math.sqrt(lx*lx+ly*ly+lz*lz);
-     shake=Math.max(0f,lin-3.6f);
+ private void syncSensor(){
+   boolean active=resumed&&windowFocused&&sensorWanted&&tiltSensor!=null&&
+     (pm==null||!pm.isPowerSaveMode())&&!"0".equals(getSharedPreferences("options",0).getString("fx_card","1"));
+   if(active==listening)return;
+   gravityInit=false;
+   if(active)listening=sensors.registerListener(this,tiltSensor,SensorManager.SENSOR_DELAY_UI);
+   else{
+     listening=false;
+     sensors.unregisterListener(this);
+     if(web!=null&&!isFinishing()&&!isDestroyed()&&!destroying)web.evaluateJavascript("window.resetCardFx&&resetCardFx()",null);
    }
-   long now=android.os.SystemClock.elapsedRealtime();
-   if(now-lastTiltMs<33&&shake<2.8f)return;
-   if(shake<0.4f&&Math.abs(gx-lastGx)+Math.abs(gy-lastGy)<0.07f&&now-lastTiltMs<260)return;
-   lastTiltMs=now;lastGx=gx;lastGy=gy;
-   String js=String.format(java.util.Locale.US,"window.onTilt&&onTilt(%.2f,%.2f,%.2f)",gx,gy,shake);
-   web.evaluateJavascript(js,null);
+ }
+ public void onWindowFocusChanged(boolean hasFocus){
+   super.onWindowFocusChanged(hasFocus);
+   windowFocused=hasFocus;syncSensor();
+ }
+ public void onSensorChanged(SensorEvent e){
+   if(!listening||web==null||isDestroyed()||isFinishing())return;
+   float rx=e.values[0],ry=e.values[1];
+   if(!gravityInit){gx=rx;gy=ry;gravityInit=true;}
+   else{
+     gx=gx*0.82f+rx*0.18f;gy=gy*0.82f+ry*0.18f;
+     if(Math.abs(gx-lastGx)+Math.abs(gy-lastGy)<0.08f)return;
+   }
+   lastGx=gx;lastGy=gy;
+   web.evaluateJavascript("window.onTilt&&onTilt("+gx+","+gy+")",null);
  }
  private void vibrate(int style){
    try{
@@ -91,15 +132,14 @@ public class Home extends Activity implements SensorEventListener {
  protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);captureIntent(intent);}
  protected void onResume(){
    super.onResume();
-   if(sensors!=null&&tiltSensor!=null)sensors.registerListener(this,tiltSensor,SensorManager.SENSOR_DELAY_GAME);
+   resumed=true;web.onResume();syncSensor();
    if(!Diagnostics.notifications)Receipts.rebind(this);
-   web.evaluateJavascript("window.refresh && refresh()",null);
+   web.evaluateJavascript("window.syncResume && syncResume()",null);
    long reviewId=pendingReviewId;pendingReviewId=0;
    Prompt.resume(this,reviewId);
  }
  protected void onPause(){
-   if(sensors!=null)sensors.unregisterListener(this);
-   gravityInit=false;
+   resumed=false;syncSensor();web.onPause();
    Prompt.pause(this);super.onPause();
  }
  public void onBackPressed(){web.evaluateJavascript("window.back && back()",r->{if(!"true".equals(r))moveTaskToBack(true);});}
@@ -120,46 +160,46 @@ public class Home extends Activity implements SensorEventListener {
      player.prepareAsync();
    }catch(Exception e){stopSound();}
  }
+ private java.io.OutputStream openExport(android.net.Uri uri) throws java.io.IOException {
+   java.io.OutputStream out;
+   try{out=getContentResolver().openOutputStream(uri,"wt");}
+   catch(Exception e){out=getContentResolver().openOutputStream(uri);}
+   if(out==null)throw new java.io.IOException();
+   return out;
+ }
  protected void onActivityResult(int code,int result,Intent data){
    super.onActivityResult(code,result,data);
-   if(code==126&&(result!=RESULT_OK||data==null||data.getData()==null)){pendingPng=null;return;}
-   if(result!=RESULT_OK||data==null||data.getData()==null)return;
    if(code==126){
+     File png=pendingPng;pendingPng=null;
+     if(result!=RESULT_OK||data==null||data.getData()==null){
+       if(png!=null)png.delete();
+       return;
+     }
+     if(png==null||!png.isFile()){
+       Toast.makeText(this,"海报缓存已丢失，请重新导出",Toast.LENGTH_LONG).show();return;
+     }
      android.net.Uri uri=data.getData();
-     byte[] png=pendingPng;pendingPng=null;
-     if(png==null)return;
      new Thread(()->{
-       java.io.OutputStream out=null;
        try{
-         try{out=getContentResolver().openOutputStream(uri,"wt");}
-         catch(Exception ex){out=getContentResolver().openOutputStream(uri);}
-         if(out==null)throw new java.io.IOException();
-         out.write(png);out.flush();
-         String msg="已保存总结海报 PNG";
-         runOnUiThread(()->{
-           if(!isDestroyed())web.evaluateJavascript("window.toast && toast("+org.json.JSONObject.quote(msg)+",2600)",null);
-           else Toast.makeText(this,msg,Toast.LENGTH_LONG).show();
-         });
+         try(java.io.InputStream in=new java.io.FileInputStream(png);
+             java.io.OutputStream out=openExport(uri)){
+           byte[] buf=new byte[8192];int n;
+           while((n=in.read(buf))!=-1)out.write(buf,0,n);
+         }
+         runOnUiThread(()->Toast.makeText(this,"已保存总结海报 PNG",Toast.LENGTH_LONG).show());
        }catch(Exception e){
-         runOnUiThread(()->{
-           String err="保存图片失败，请检查存储空间";
-           if(!isDestroyed())web.evaluateJavascript("window.toast && toast("+org.json.JSONObject.quote(err)+",2600)",null);
-           else Toast.makeText(this,err,Toast.LENGTH_LONG).show();
-         });
-       }finally{
-         if(out!=null)try{out.close();}catch(java.io.IOException ignored){}
-       }
+         runOnUiThread(()->Toast.makeText(this,"保存图片失败，请重新导出",Toast.LENGTH_LONG).show());
+       }finally{png.delete();}
      }).start();
      return;
    }
+   if(result!=RESULT_OK||data==null||data.getData()==null)return;
    if(code==124){
      android.net.Uri uri=data.getData();
      new Thread(()->{
        java.io.OutputStream out=null;
        try{
-         try{out=getContentResolver().openOutputStream(uri,"wt");}
-         catch(Exception ex){out=getContentResolver().openOutputStream(uri);}
-         if(out==null)throw new java.io.IOException();
+         out=openExport(uri);
          int count=book.exportCsv(out);
          String msg=count>0?"已导出 "+count+" 笔记录到 CSV":"已导出空白 CSV（共 0 笔记录）";
          runOnUiThread(()->{
@@ -201,10 +241,19 @@ public class Home extends Activity implements SensorEventListener {
  }
  public void onRequestPermissionsResult(int code,String[] perms,int[] res){
    super.onRequestPermissionsResult(code,perms,res);
-   if(code==125)web.evaluateJavascript("window.refresh && refresh()",null);
+   if(code==125)web.evaluateJavascript("window.syncResume && syncResume()",null);
  }
- protected void onDestroy(){if(sensors!=null)sensors.unregisterListener(this);stopSound();web.destroy();super.onDestroy();}
+ protected void onDestroy(){
+   destroying=true;resumed=false;syncSensor();unregisterReceiver(powerChange);stopSound();
+   if(web.getParent() instanceof ViewGroup)((ViewGroup)web.getParent()).removeView(web);
+   web.destroy();super.onDestroy();
+ }
  public class Bridge {
+   @JavascriptInterface public boolean isDark(){return dark;}
+   @JavascriptInterface public String revision(){return book.revision();}
+   @JavascriptInterface public void setSensorActive(boolean active){
+     runOnUiThread(()->{sensorWanted=active;syncSensor();});
+   }
    @SuppressWarnings("deprecation")
    @JavascriptInterface public String appInfo(){
      String version="";long code=0;
@@ -246,6 +295,7 @@ public class Home extends Activity implements SensorEventListener {
    @JavascriptInterface public void setPref(String key,String val){
      if(!allowedPref(key)||val==null||val.length()>16)return;
      getSharedPreferences("options",0).edit().putString(key,val).apply();
+     if("fx_card".equals(key))runOnUiThread(Home.this::syncSensor);
    }
    @JavascriptInterface public int totalBills(){return book.countBills();}
    @JavascriptInterface public void exportCsv(){runOnUiThread(()->{
@@ -263,21 +313,27 @@ public class Home extends Activity implements SensorEventListener {
      try{
        byte[] bytes=android.util.Base64.decode(base64,android.util.Base64.DEFAULT);
        if(bytes==null||bytes.length==0||bytes.length>6000000)return;
-       pendingPng=bytes;
+       File png=File.createTempFile("poster_"+System.currentTimeMillis()+"_",".png",getCacheDir());
+       try(java.io.FileOutputStream out=new java.io.FileOutputStream(png)){out.write(bytes);}
+       catch(java.io.IOException e){png.delete();throw e;}
        String safe=(name==null||name.trim().isEmpty())?"苹果小账本总结.png":name.replaceAll("[\\\\/:*?\"<>|]","_");
        if(!safe.endsWith(".png"))safe+=".png";
        String finalName=safe;
        runOnUiThread(()->{
+         if(isDestroyed()||isFinishing()||pendingPng!=null){png.delete();return;}
+         pendingPng=png;
          Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT)
            .addCategory(Intent.CATEGORY_OPENABLE)
            .setType("image/png")
            .putExtra(Intent.EXTRA_TITLE,finalName);
-         try{startActivityForResult(i,126);}catch(ActivityNotFoundException ex){
-           pendingPng=null;
+         try{startActivityForResult(i,126);}catch(RuntimeException ex){
+           png.delete();pendingPng=null;
            Toast.makeText(Home.this,"未找到系统文件保存工具",Toast.LENGTH_SHORT).show();
          }
        });
-     }catch(IllegalArgumentException ignored){}
+     }catch(IllegalArgumentException|java.io.IOException e){
+       runOnUiThread(()->Toast.makeText(Home.this,"海报生成失败，请重新导出",Toast.LENGTH_LONG).show());
+     }
    }
    @JavascriptInterface public String memoSuggest(String query,int sign){
      return book.memoSuggest(query==null?"":query,sign,8);
@@ -364,9 +420,16 @@ public class Home extends Activity implements SensorEventListener {
    }
    @JavascriptInterface public boolean remove(long id){return book.remove(id);}
    @JavascriptInterface public boolean enabled(int type){
-     if(type==0)return getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(new ComponentName(Home.this,Receipts.class));
-     for(AccessibilityServiceInfo info:getSystemService(AccessibilityManager.class).getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK))
-       if(Checkout.class.getName().equals(info.getResolveInfo().serviceInfo.name))return true;
+     if(type==0){
+       NotificationManager nm=getSystemService(NotificationManager.class);
+       return nm!=null&&nm.isNotificationListenerAccessGranted(new ComponentName(Home.this,Receipts.class));
+     }
+     AccessibilityManager am=getSystemService(AccessibilityManager.class);
+     if(am==null)return false;
+     for(AccessibilityServiceInfo info:am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
+       android.content.pm.ResolveInfo ri=info==null?null:info.getResolveInfo();
+       if(ri!=null&&ri.serviceInfo!=null&&Checkout.class.getName().equals(ri.serviceInfo.name))return true;
+     }
      return false;
    }
    private void openAutoStart(){

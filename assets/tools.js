@@ -134,7 +134,7 @@ function checkPending(){
  if(!raw.startsWith('[')){panel.textContent=raw;return}
  const list=JSON.parse(raw)
  panel.innerHTML=list.length?list.map(([stamp,n,c])=>{
-   return '<div class="row"><div><b>¥ '+fmtMoney(n)+' · <span>'+escapeText(c)+'</span></b><br><small>'+shortStamp(stamp)+'</small></div><button class="link" onclick="recoverBill('+stamp+','+n+',this)">'+(Ledger.review()?'待确认':'补记')+'</button></div>'
+   return '<div class="row"><div><b>¥ '+fmtMoney(n)+(n===0?'（免密/抵扣）':'')+' · <span>'+escapeText(c)+'</span></b><br><small>'+shortStamp(stamp)+'</small></div><button class="link" onclick="recoverBill('+stamp+','+n+',this)">'+(Ledger.review()||n===0?'待确认':'补记')+'</button></div>'
  }).join(''):'<p>未找到待补记的交易提醒。已清除的通知请手动补记。</p>'
 }
 function recoverBill(stamp,n,button){
@@ -151,8 +151,8 @@ function recoverBill(stamp,n,button){
 function pendingList(){
  const items=JSON.parse(Ledger.pendingRows())
  $('main').innerHTML='<button class="link" onclick="go(0)">'+chev('左')+'返回账本</button><h2>待确认付款 · '+items.length+'</h2>'+
- (items.length?'<p>点开核对金额和分类，确认后才计入支出。</p>'+items.map(([id,src,t,n,c])=>{
-   return '<button class="pending" onclick="Ledger.reviewItem('+id+')"><span class="row"><b>'+escapeText(src)+' · '+escapeText(c||'待分类')+'</b><small>'+shortStamp(t)+'</small></span><span class="row"><b class="pendingAmount">'+(n?'¥ '+fmtMoney(n):c?'¥ 0.00（免密/抵扣）':'金额待补充')+'</b><em>'+(n||c?'去确认':'填写金额')+'</em></span></button>'
+ (items.length?'<p>点开核对金额和分类，确认后才计入支出。</p>'+items.map(([id,src,t,n,c,known=!!(n||c)])=>{
+   return '<button class="pending" onclick="Ledger.reviewItem('+id+')"><span class="row"><b>'+escapeText(src)+' · '+escapeText(c||'待分类')+'</b><small>'+shortStamp(t)+'</small></span><span class="row"><b class="pendingAmount">'+(n?'¥ '+fmtMoney(n):known?'¥ 0.00（免密/抵扣）':'金额待补充')+'</b><em>'+(known?'去确认':'填写金额')+'</em></span></button>'
  }).join(''):emptyBox('全部处理完了','待确认付款已清空，回到账本查看收支'))
 }
 function setMode(review){

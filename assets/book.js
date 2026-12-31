@@ -70,19 +70,37 @@ const shift=n=>new Date(month.getFullYear(),month.getMonth()+n,1)
 function move(n){haptic(0);limit=50;month=shift(n);refresh()}
 function jumpToday(){haptic(0);month=new Date();month.setDate(1);month.setHours(0,0,0,0);limit=50;refresh()}
 function setStatsView(v){haptic(0);statsView=v;refresh()}
-function go(n){if(tab!==n)haptic(0);stopJar();limit=50;diagLimit=50;draftWait=null;draftClose=null;query='';tab=n;refresh();window.scrollTo(0,0)}
+function go(n){if(tab!==n)haptic(0);limit=50;diagLimit=50;draftWait=null;draftClose=null;query='';tab=n;refresh();window.scrollTo(0,0)}
 function back(){if($('sheet').open){$('sheet').close();return true}if(tab){go(tab>=3&&tab!==5?2:0);return true}return false}
-function refresh(){
- stopJar()
- let a=Ledger.enabled(0),b=Ledger.enabled(1)
+let renderedState='',renderedRev='',resumePending=false
+const revision=()=>Ledger.revision?Ledger.revision():''
+function updateStatus(){
+ const rev=revision(),a=Ledger.enabled(0),b=Ledger.enabled(1),review=Ledger.review(),waiting=Ledger.inbox()
+ $('auto').innerHTML='<i class="dot" style="background:'+(a||b?'#49ad77':'#ecaa5b')+'"></i>'+(a||b?(review?'逐笔确认':'自动记账已开'):'开启自动记账')+icon('设置')
+ $('home').innerHTML=icon('账本')+'账本'
+ if(waiting)$('home').innerHTML+='<span class="pendingBadge" aria-label="'+waiting+' 笔待确认">'+(waiting>99?'99+':waiting)+'</span>'
+ return {a,b,waiting,rev,state:[a,b,review,day(new Date()),currentSkyKey()].join('|')}
+}
+function syncResume(){
+ const status=updateStatus()
+ if($('sheet').open){resumePending=true;return}
+ if(tab>1||status.state!==renderedState||status.rev!==renderedRev)refresh(status)
+}
+$('sheet').addEventListener('close',()=>{
+ if(resumePending){resumePending=false;syncResume()}
+})
+function refresh(status=updateStatus()){
+ renderedState=status.state;renderedRev=status.rev
+ disconnectPoster()
+ renderPage(status)
+ mountCard()
+}
+function renderPage({a,b,waiting}){
  $('logo').innerHTML='<button id="secret" aria-label="彩蛋" onclick="surprise()"><img width="36" height="36" style="border-radius:12px" src="coin.webp"></button>苹果小账本'
- $('auto').innerHTML='<i class="dot" style="background:'+(a||b?'#49ad77':'#ecaa5b')+'"></i>'+(a||b?(Ledger.review()?'逐笔确认':'自动记账已开'):'开启自动记账')+icon('设置')
- $('home').innerHTML=icon('账本')+'账本';$('stats').innerHTML=icon('统计')+'统计'
+ $('stats').innerHTML=icon('统计')+'统计'
  $('home').className=tab===0?'active':'';$('stats').className=tab===1?'active':''
  $('settings').innerHTML=icon('调节')+'设置'
  $('settings').className=tab>=2&&tab<=4?'active':''
- const waiting=Ledger.inbox()
- if(waiting)$('home').innerHTML+='<span class="pendingBadge" aria-label="'+waiting+' 笔待确认">'+(waiting>99?'99+':waiting)+'</span>'
  if(tab===5)$('home').className='active'
  if(tab===5){pendingList();return}
  if(tab===3){simulation();return}
@@ -111,7 +129,7 @@ function refresh(){
  '<div class="box noteList"><div class="noteItem"><i class="ic sm" style="--ic-bg:#2d8a6822;--ic-fg:#2d8a68">'+icon('设置')+'</i><div><h3>识别范围</h3><p>仅记录明确金额的人民币支出；红包、转账、退款等请手动记录，60 秒内同渠道同金额自动合并。</p></div></div>'+
  '<div class="noteItem"><i class="ic sm" style="--ic-bg:#4688c722;--ic-fg:#4688c7">'+icon('账本')+'</i><div><h3>完全离线</h3><p>无联网权限，不保存通知原文；账本仅存本机，卸载会清空，建议定期导出 CSV 备份。</p></div></div></div>'+
  aboutCard();return}
- rows=JSON.parse(Ledger.rows(+month,+shift(1)))
+ rows=tab===1&&statsView===2?loadLab(renderedRev).monthRows:JSON.parse(Ledger.rows(+month,+shift(1)))
  let out=0,inc=0,cats={},counts={}
  for(let r of rows){
  let [,n,c,,,t]=r
@@ -122,10 +140,10 @@ function refresh(){
  const mLabel=monthLabel(),scene=heroScene()
  let html='<section class="card" style="background:'+scene.theme.bg+';border-color:'+scene.theme.border+';box-shadow:0 10px 24px '+scene.theme.shadow+'">'+scene.svg+'<i class="cardSheen" aria-hidden="true"></i><div class="month"><button aria-label="上个月" onclick="move(-1)">'+chev('左')+'</button><select onchange="move(+this.value)">'+options+'</select><button aria-label="下个月" onclick="move(1)">'+chev('右')+'</button>'+(isThisMonth()?'':'<button class="todayPill" id="backToday" onclick="jumpToday()">回本月</button>')+'</div><small>'+mLabel+'支出</small><div class="total"><span>¥</span>'+fmtMoney(out)+'</div><div class="split"><div><small>收入</small><b>¥ '+fmtMoney(inc)+'</b></div><div><small>结余</small><b>'+signedYuan(inc-out)+'</b></div></div></section>'
  if(tab===1){
- html+='<div class="tabs subTabs"><button id="sv0" class="'+(statsView===0?'active':'')+'" onclick="setStatsView(0)">分类总览</button><button id="sv1" class="'+(statsView===1?'active':'')+'" onclick="setStatsView(1)">金币罐</button><button id="sv2" class="'+(statsView===2?'active':'')+'" onclick="setStatsView(2)">全年洞察</button><button id="sv3" class="'+(statsView===3?'active':'')+'" onclick="setStatsView(3)">实验统计</button></div>'
- if(statsView===1)html+=jarPanel(rows)
- else if(statsView===2)html+=yearInsightsPanel()
- else if(statsView===3)html+=labPanel(rows,out,inc)
+ html+='<div class="tabs subTabs">'+['分类总览','全年洞察','实验统计'].map((name,i)=>
+   '<button id="sv'+i+'" class="'+(statsView===i?'active':'')+'" onclick="setStatsView('+i+')">'+name+'</button>').join('')+'</div>'
+ if(statsView===1)html+=yearInsightsPanel()
+ else if(statsView===2)html+=labPanel(rows,out,inc)
  else{
    html+='<h2>'+mLabel+'支出分析</h2>'
    if(!out)html+=emptyBox(mLabel+'暂无支出','点下方「记一笔」新增记录，或切换其他月份查看')
@@ -140,14 +158,14 @@ function refresh(){
  }
  $('main').innerHTML=html
  if(!tab){if($('search'))$('search').value=query;renderRows()}
- if(tab===1&&statsView===1)mountJar(rows)
- if(tab===1&&statsView===2)scrollHeatToSelected()
- if(tab===1&&statsView===3)drawPoster()
- if(fxCardOn())scheduleCardFx()
+ if(tab===1&&statsView===1)scrollHeatToSelected()
+ if(tab===1&&statsView===2)mountPoster()
 }
 let current,sign,category,locked,autoAmount,memoCandidates=[]
 function edit(id){
- current=id?(rows.find(r=>r[0]===id)||(typeof yearCache!=='undefined'&&yearCache.allRows&&yearCache.allRows.find(r=>r[0]===id))||(typeof labCache!=='undefined'&&labCache.allRows&&labCache.allRows.find(r=>r[0]===id))):null
+ if(id&&renderedRev!==revision())refresh()
+ current=id?(rows.find(r=>r[0]===id)||(tab===1&&statsView===2&&labCache.byId&&labCache.byId.get(id))||
+   (tab===1&&statsView===1&&yearCache.allRows.find(r=>r[0]===id))):null
  if(id&&!current){toast('未找到该记录');return}
  let now=new Date(),d=current?new Date(current[5]):day(now).slice(0,7)===day(month).slice(0,7)?now:new Date(+month+43200000)
  $('form').innerHTML='<div class="row"><div class="tabs"><button id="minus" onclick="choose(-1)">支出</button><button id="plus" onclick="choose(1)">收入</button></div><button onclick="back()">取消</button></div><div class="amount">¥<input inputmode="decimal" id="value" maxlength="10" placeholder="0.00"></div><label>备注<input maxlength="80" id="note" placeholder="商家或一句话，如 200 山姆"></label><div id="memoChips" class="memoChips"></div><div id="suggestion" class="row"></div><div class="grid" id="cats"></div><label>时间<input type="datetime-local" id="stamp"></label><p id="err"></p><div class="row">'+(id?'<button class="danger" id="delete" onclick="removeBill()">删除</button>':'')+'<button class="primary" onclick="save()">保存</button></div>'
@@ -257,7 +275,7 @@ function confirmRemoval(id){
  if(!row||$('sheet').open)return
  current=row
  const [,n,c,note,src,t]=row,d=new Date(t)
- $('form').innerHTML='<section class="removal"><h3>删除这笔'+(n<0?'支出':'收入')+'？</h3>'+
+ $('form').innerHTML='<section class="removal"><h3>删除这笔'+(n>0?'收入':'支出')+'？</h3>'+
    '<b>¥ '+fmtMoney(n)+'</b><div>'+escapeText(c)+(note?' · '+escapeText(note):'')+'</div>'+
    '<p>'+shortStamp(t)+' · '+src+'<br>删除后无法恢复。</p><p id="err"></p>'+
    '<div class="row"><button id="keep" autofocus onclick="back()">取消</button>'+

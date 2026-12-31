@@ -21,7 +21,8 @@ final class Prompt {
  private static EditText shownValue;
  private static Spinner shownCategory;
  private static TextView shownInfo;
- private static Runnable retryTask;
+ private static volatile Runnable retryTask;
+ static boolean hasRetry(){return retryTask!=null;}
  private static long retryKey;
  private static int retryNext;
  private static boolean retryTest;
@@ -67,7 +68,7 @@ final class Prompt {
    });
  }
  static String info(Inbox.Item item,boolean preview){
-   boolean zeroKnown=!preview&&item.cents==0&&!item.category.isEmpty();
+   boolean zeroKnown=!preview&&item.cents==0&&item.known;
    return item.source+" · "+new SimpleDateFormat("MM月dd日 HH:mm",Locale.CHINA).format(new Date(item.stamp))+
      (preview?"\n小窗预览，不会写入账本":item.cents>0?"\n已填入识别结果，请核对后确认。":zeroKnown?"\n已识别为 0 元免密或抵扣支付，确认可留痕，或修改金额/忽略。":"\n付款金额未能确认，请核对后填写。");
  }
@@ -180,7 +181,7 @@ final class Prompt {
      Notification pub=new Notification.Builder(app,CHANNEL_ID)
        .setSmallIcon(icon).setColor(0xff135e4d)
        .setContentTitle("苹果小账本").setContentText("有 1 笔付款待确认").build();
-     String title=item.cents>0?"待确认支出 · ¥ "+displayAmount(item.cents):!item.category.isEmpty()?"待确认 0 元支付 · "+item.source:item.source+" · 金额待补充";
+     String title=item.cents>0?"待确认支出 · ¥ "+displayAmount(item.cents):item.known?"待确认 0 元支付 · "+item.source:item.source+" · 金额待补充";
      String body=item.source+(item.category.isEmpty()?"":" · "+item.category)+"，点击立即确认记账";
      Notification n=new Notification.Builder(app,CHANNEL_ID)
        .setSmallIcon(icon).setColor(0xff135e4d)
@@ -229,7 +230,7 @@ final class Prompt {
  }
  static void backgroundTest(Home h){
    if(dialog!=null)return;
-   sample=new Inbox.Item(-1,"支付宝",System.currentTimeMillis(),1280,"购物",true);
+   sample=new Inbox.Item(-1,"支付宝",System.currentTimeMillis(),1280,"购物",true,true);
    h.moveTaskToBack(true);
    main.removeCallbacks(previewTask);
    clearRetry();
@@ -237,17 +238,17 @@ final class Prompt {
  }
  private static Inbox.Item sample;
  static void preview(){
-   sample=new Inbox.Item(-1,"支付宝",System.currentTimeMillis(),review()?1280:0,"购物",review());
+   sample=new Inbox.Item(-1,"支付宝",System.currentTimeMillis(),review()?1280:0,"购物",review(),review());
    show(true,true,0,0);
  }
  private static final Runnable previewTask=()->show(true,true,0,0);
  static void previewLater(Context c,int channel,Rule.Result result){
-   sample=new Inbox.Item(-1,channel==0?"微信":"支付宝",System.currentTimeMillis(),result.cents,result.category,review());
+   sample=new Inbox.Item(-1,channel==0?"微信":"支付宝",System.currentTimeMillis(),result.cents,result.category,review(),result.known());
    init(c);main.removeCallbacks(previewTask);
    if(enabled(app))main.postDelayed(previewTask,delay());
  }
  static void refresh(){
-   if(foreground!=null)foreground.web.evaluateJavascript("window.refresh && refresh()",null);
+   if(foreground!=null)foreground.web.evaluateJavascript("window.syncResume && syncResume()",null);
  }
  static void sync(){
    main.post(()->{
@@ -271,7 +272,7 @@ final class Prompt {
    return t;
  }
  static void show(boolean manual,boolean preview,long id,int retry){
-   if(app==null||dialog!=null||(!manual&&!enabled(app)))return;
+   if(app==null||dialog!=null||(!manual&&!preview&&!enabled(app)))return;
    Home home=preview&&Settings.canDrawOverlays(app)?null:foreground;
    if(home==null&&(!Settings.canDrawOverlays(app)||app.getSystemService(KeyguardManager.class).isDeviceLocked()
        ||!app.getSystemService(PowerManager.class).isInteractive()))return;
@@ -329,8 +330,7 @@ final class Prompt {
    value.setTextSize(28);value.setTextColor(green);value.setHintTextColor(dark?0xff637b72:0xff93a8a0);
    value.setBackground(null);value.setPadding(dp/4,dp/3,dp/3,dp/3);
    value.setSingleLine();value.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
-   if(item.cents>0)value.setText(amount(item.cents));
-   else if(!preview&&!item.category.isEmpty())value.setText("0.00");
+   if(item.known)value.setText(amount(item.cents));
    LinearLayout cash=new LinearLayout(themed);
    cash.setGravity(Gravity.CENTER_VERTICAL);
    cash.setBackground(round(fieldBg,dp*2/3));cash.setPadding(dp*2/3,dp/6,dp/2,dp/6);
@@ -343,7 +343,7 @@ final class Prompt {
    ArrayAdapter<String> adapter=new ArrayAdapter<>(themed,android.R.layout.simple_spinner_item,
      new String[]{"自动分类","餐饮","交通","购物","居家","娱乐","医疗","学习","其他"});
    adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-   category.setAdapter(adapter);if(item.cents>0||!item.category.isEmpty())select(category,item.category);
+   category.setAdapter(adapter);if(item.known)select(category,item.category);
    category.setBackground(round(fieldBg,dp*2/3));category.setPadding(dp/2,0,dp/2,0);
    LinearLayout.LayoutParams spinGap=new LinearLayout.LayoutParams(-1,dp*11/5);
    spinGap.topMargin=dp/2;
@@ -353,7 +353,6 @@ final class Prompt {
    note.setBackground(round(fieldBg,dp*2/3));note.setPadding(dp*2/3,dp/2,dp*2/3,dp/2);
    note.setSingleLine();note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
    form.addView(note,fieldGap);
-   List<Memo.Entry> memoHistory=book.recentMemos();
    HorizontalScrollView chipBar=new HorizontalScrollView(themed);
    chipBar.setHorizontalScrollBarEnabled(false);
    LinearLayout chipRow=new LinearLayout(themed);
@@ -373,7 +372,7 @@ final class Prompt {
      hint.setTextColor(green);
      String memo=note.getText().toString().trim();
      if(memo.isEmpty()){hint.setText("");return;}
-     String learned=Memo.learnedCategory(memoHistory,memo,-1);
+     String learned=book.memoCategory(memo,-1);
      String guess=!learned.isEmpty()?learned:Smart.classify(memo,when.get(Calendar.HOUR_OF_DAY),false);
      boolean autoApply=category.getSelectedItemPosition()==0||(!manualCat[0]&&!"其他".equals(guess));
      String tag=!learned.isEmpty()?(autoApply?"历史习惯 · ":"历史常用 · "):(autoApply?"将自动归类 · ":"备注建议 · ");
@@ -382,7 +381,7 @@ final class Prompt {
    refreshChips[0]=()->{
      chipRow.removeAllViews();
      String typed=note.getText().toString().trim();
-     List<Memo.Stat> cands=Memo.suggest(memoHistory,typed,-1,6,System.currentTimeMillis());
+     List<Memo.Stat> cands=book.memoIndex().suggest(typed,-1,6,System.currentTimeMillis());
      boolean any=false;
      for(Memo.Stat st:cands){
        if(!typed.isEmpty()&&st.label.equalsIgnoreCase(typed))continue;
@@ -519,7 +518,7 @@ final class Prompt {
      }
      String memo=note.getText().toString().trim();
      int hour=when.get(Calendar.HOUR_OF_DAY);
-     String learned=memo.isEmpty()?"":Memo.learnedCategory(memoHistory,memo,-1);
+     String learned=memo.isEmpty()?"":book.memoCategory(memo,-1);
      String smartGuess=!learned.isEmpty()?learned:Smart.classify(memo,hour,false);
      String chosen;
      if(category.getSelectedItemPosition()==0){

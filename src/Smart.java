@@ -127,10 +127,20 @@ final class Smart {
    int x=i+(n>=m?1:0),y=i+(m>=n?1:0);
    return a.regionMatches(x,b,y,n-x);
  }
+ private static final Pattern bonus=Pattern.compile(".*(奖金|年终奖|绩效奖|提成|分红|奖学金|全勤奖|项目奖|季度奖|绩效|年终|中奖|助学金|竞赛奖|奖励金).*");
+ private static final Pattern sideJob=Pattern.compile(".*(兼职|副业|稿费|接单|劳务费|外快|家教费|设计费|翻译费|钟点工|咨询费|讲课费|代课费|家教|稿酬|外包|兼职费|实习收入).*");
+ private static final Pattern salary=Pattern.compile(".*(工资|薪水|薪资|发薪|月薪|薪酬|底薪|实习津贴|加班费|薪金|发工资|基本薪|工资卡|salary|payroll|补发工资|岗位津贴|薪资到账).*");
+ private static final Pattern transit=Pattern.compile("加油|打的|公交|乘车|出门坐车|骑车|骑单车|加油钱|单车费|地铁费|滴滴|加油卡|拼车");
+ private static final Pattern food=Pattern.compile("面包|快餐|吃饭|干饭|饭|早茶|吃肉|外卖|麻辣烫|食物|午膳|晚膳|吃喝|麦当老|啃德鸡|k记|金拱门|沙县");
+ private static final Pattern shopping=Pattern.compile("山母|山姆店|小卖店|超市|购物袋|买水果|菜钱|购物消费|百货|买东西|衣食用品|淘宝买的|买衣|买鞋|京东购物|数码产品|711|7eleven");
+ private static final Pattern prefix=Pattern.compile("^(?:今天|昨天|刚刚|在|去|到|买了|吃了|喝了|吃|喝|买|逛|骑)");
+ private static final Pattern suffix=Pattern.compile("(?:旗舰店|官方店|门店|分店|外送|消费|付款|一杯)$");
+ private static final Pattern space=Pattern.compile("[\\s\\p{Z}]+");
+ private static final Pattern latinSeparator=Pattern.compile("(?<=[a-z])[._·-](?=[a-z])");
+ private static final Pattern punctuation=Pattern.compile("[()（）【】#·,，:：]");
  private static String approximate(String s){
    if(s.length()>24)return "其他";
-   String name=s.replaceFirst("^(?:今天|昨天|刚刚|在|去|到|买了|吃了|喝了|吃|喝|买|逛|骑)","")
-       .replaceFirst("(?:旗舰店|官方店|门店|分店|外送|消费|付款|一杯)$","");
+   String name=suffix.matcher(prefix.matcher(s).replaceFirst("")).replaceFirst("");
    String match=null;
    for(String[] group:fuzzy)for(int k=1;k<group.length;k++){
      String known=group[k];
@@ -144,19 +154,18 @@ final class Smart {
  }
  static String classify(String raw,int hour,boolean income){
    if(raw==null)return "其他";
-   String s=Normalizer.normalize(raw,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Z}]+","")
-       .replaceAll("(?<=[a-z])[._·-](?=[a-z])","")
-       .replaceAll("[()（）【】#·,，:：]","");
+   String s=space.matcher(Normalizer.normalize(raw,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT)).replaceAll("");
+   s=punctuation.matcher(latinSeparator.matcher(s).replaceAll("")).replaceAll("");
    if(income){
-     if(s.matches(".*(奖金|年终奖|绩效奖|提成|分红|奖学金|全勤奖|项目奖|季度奖|绩效|年终|中奖|助学金|竞赛奖|奖励金).*"))return "奖金";
-     if(s.matches(".*(兼职|副业|稿费|接单|劳务费|外快|家教费|设计费|翻译费|钟点工|咨询费|讲课费|代课费|家教|稿酬|外包|兼职费|实习收入).*"))return "兼职";
-     if(s.matches(".*(工资|薪水|薪资|发薪|月薪|薪酬|底薪|实习津贴|加班费|薪金|发工资|基本薪|工资卡|salary|payroll|补发工资|岗位津贴|薪资到账).*"))return "工资";
+     if(bonus.matcher(s).matches())return "奖金";
+     if(sideJob.matcher(s).matches())return "兼职";
+     if(salary.matcher(s).matches())return "工资";
      return "其他";
    }
    for(String[] meal:meals)for(String word:meal)if(s.contains(word))return "餐饮·"+meal[0];
-   if(s.matches("加油|打的|公交|乘车|出门坐车|骑车|骑单车|加油钱|单车费|地铁费|滴滴|加油卡|拼车"))return "交通";
-   if(s.matches("面包|快餐|吃饭|干饭|饭|早茶|吃肉|外卖|麻辣烫|食物|午膳|晚膳|吃喝|麦当老|啃德鸡|k记|金拱门|沙县"))return detail("餐饮",hour);
-   if(s.matches("山母|山姆店|小卖店|超市|购物袋|买水果|菜钱|购物消费|百货|买东西|衣食用品|淘宝买的|买衣|买鞋|京东购物|数码产品|711|7eleven"))return "购物";
+   if(transit.matcher(s).matches())return "交通";
+   if(food.matcher(s).matches())return detail("餐饮",hour);
+   if(shopping.matcher(s).matches())return "购物";
    for(int i=0;i<patterns.length;i++)if(patterns[i].matcher(s).find())return detail(groups[i][0],hour);
    return detail(approximate(s),hour);
  }

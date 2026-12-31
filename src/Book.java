@@ -3,6 +3,7 @@ import android.content.*;
 import android.database.*;
 import android.database.sqlite.*;
 import org.json.*;
+import java.util.concurrent.atomic.AtomicLong;
 
 class Book extends SQLiteOpenHelper {
  private static Book instance;
@@ -10,21 +11,31 @@ class Book extends SQLiteOpenHelper {
    if(instance==null)instance=new Book(c.getApplicationContext());
    return instance;
  }
- private Book(Context c){super(c,"ledger.db",null,3);Prompt.init(c);}
+ private Book(Context c){super(c,"ledger.db",null,4);setWriteAheadLoggingEnabled(true);Prompt.init(c);}
  private void createInbox(SQLiteDatabase db){
    db.execSQL("CREATE TABLE IF NOT EXISTS inbox(id INTEGER PRIMARY KEY AUTOINCREMENT,source TEXT,stamp INTEGER,token INTEGER,UNIQUE(source,stamp,token))");
  }
  public void onCreate(SQLiteDatabase db){
-   createInbox(db);Inbox.upgrade(db);
+   createInbox(db);Inbox.upgrade(db);Inbox.upgradeKnown(db);
    db.execSQL("CREATE TABLE bills(id INTEGER PRIMARY KEY AUTOINCREMENT, cents INTEGER, category TEXT, note TEXT, source TEXT, stamp INTEGER, created INTEGER)");
    db.execSQL("CREATE INDEX bytime ON bills(stamp)");
    db.execSQL("CREATE TABLE recent(source TEXT, cents INTEGER, seen INTEGER)");
  }
- public void onUpgrade(SQLiteDatabase db,int a,int b){if(a<2)createInbox(db);if(a<3)Inbox.upgrade(db);}
+ public void onUpgrade(SQLiteDatabase db,int a,int b){if(a<2)createInbox(db);if(a<3)Inbox.upgrade(db);if(a<4)Inbox.upgradeKnown(db);}
  Inbox.Item item(long id){return Inbox.find(getReadableDatabase(),id);}
- synchronized void defer(long id){getWritableDatabase().execSQL("UPDATE inbox SET deferred=1 WHERE id=?",new Object[]{id});}
+ private final AtomicLong dataRevision=new AtomicLong(),inboxRevision=new AtomicLong();
+ String revision(){return dataRevision.get()+":"+inboxRevision.get();}
+ void inboxChanged(){inboxRevision.incrementAndGet();}
+ synchronized void defer(long id){
+   try(SQLiteStatement st=getWritableDatabase().compileStatement("UPDATE inbox SET deferred=1 WHERE id=? AND deferred=0")){
+     st.bindLong(1,id);
+     if(st.executeUpdateDelete()>0)inboxChanged();
+   }
+ }
  synchronized boolean remove(long id){
-   return getWritableDatabase().delete("bills","id=?",new String[]{""+id})==1;
+   if(getWritableDatabase().delete("bills","id=?",new String[]{""+id})!=1)return false;
+   dataRevision.incrementAndGet();
+   return true;
  }
  String pendingRows(){return Inbox.rows(getReadableDatabase());}
  long monthSpent(){
@@ -44,10 +55,10 @@ class Book extends SQLiteOpenHelper {
    SQLiteDatabase db=getWritableDatabase();
    db.beginTransaction();
    try{
-     db.execSQL("INSERT INTO handled SELECT source,stamp,token,CASE WHEN cents=0 THEN ? ELSE cents END FROM inbox WHERE id=?",new Object[]{record?cents:0L,item.id});
+     db.execSQL("INSERT INTO handled SELECT source,stamp,token,CASE WHEN known=0 THEN ? ELSE cents END,MAX(known,?) FROM inbox WHERE id=?",new Object[]{record?cents:0L,record?1:0,item.id});
      if(db.delete("inbox","id=?",new String[]{""+item.id})!=1)return false;
      if(record&&cents>=0){
-       if(!save(0,-cents,category,note,item.source,item.stamp))return false;
+       if(!writeBill(0,-cents,category,note,item.source,item.stamp))return false;
        if(cents>0){
          long now=System.currentTimeMillis();
          db.delete("recent","seen<? OR seen>?",new String[]{""+(now-60000),""+now});
@@ -55,12 +66,14 @@ class Book extends SQLiteOpenHelper {
        }
      }
      db.setTransactionSuccessful();
-     Prompt.cancelNotice(item.id);
-     return true;
    }finally{db.endTransaction();}
+   if(record&&cents>=0)dataRevision.incrementAndGet();
+   inboxChanged();
+   Prompt.cancelNotice(item.id);
+   return true;
  }
  boolean hasBill(long time,long cents){
-   try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM bills WHERE stamp BETWEEN ?1 AND ?2 AND cents=?3 UNION ALL SELECT 1 FROM inbox WHERE source='支付宝' AND stamp BETWEEN ?1 AND ?2 AND cents=-?3 LIMIT 1",
+   try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM bills WHERE stamp BETWEEN ?1 AND ?2 AND cents=?3 UNION ALL SELECT 1 FROM inbox WHERE source='支付宝' AND known=1 AND stamp BETWEEN ?1 AND ?2 AND cents=-?3 LIMIT 1",
        new String[]{""+(time-60000),""+(time+60000),""+(-cents)})){return c.moveToFirst();}
  }
  synchronized boolean recover(long time,Rule.Result r){
@@ -68,22 +81,30 @@ class Book extends SQLiteOpenHelper {
    return save(0,-r.cents,r.category,"","支付宝",time);
  }
  synchronized boolean recoverToInbox(String source,Rule.Result r,long stamp,long token){
-   if(r.cents<=0||hasBill(stamp,r.cents))return false;
+   long recovered;
+   if(!r.known()||hasBill(stamp,r.cents))return false;
    SQLiteDatabase db=getWritableDatabase();
    db.beginTransaction();
    try{
-     db.delete("handled","source=? AND stamp BETWEEN ? AND ? AND (token=? OR token=0 OR ?='0') AND (cents=? OR cents=0)",
+     db.delete("handled","source=? AND stamp BETWEEN ? AND ? AND (token=? OR token=0 OR ?='0') AND (cents=? OR known=0)",
        new String[]{source,""+(stamp-10000),""+(stamp+10000),""+token,""+token,""+r.cents});
-     try(SQLiteStatement insert=db.compileStatement("INSERT OR IGNORE INTO inbox(source,stamp,token,cents,category,review) VALUES(?,?,?,?,?,1)")){
-       insert.bindString(1,source);insert.bindLong(2,stamp);insert.bindLong(3,token);
-       insert.bindLong(4,r.cents);insert.bindString(5,r.category==null?"":r.category);
-       long insertedId=insert.executeInsert();
-       if(insertedId<=0)return false;
-       db.setTransactionSuccessful();
-       Prompt.later(insertedId);
-       return true;
+     long id=Inbox.match(db,"inbox",source,stamp,token,r.cents,true);
+     if(id>0){
+       db.execSQL("UPDATE inbox SET cents=?,category=?,known=1,review=1,deferred=0,token=? WHERE id=?",new Object[]{r.cents,r.category,token,id});
+     }else{
+       try(SQLiteStatement insert=db.compileStatement("INSERT OR IGNORE INTO inbox(source,stamp,token,cents,category,review,known) VALUES(?,?,?,?,?,1,1)")){
+         insert.bindString(1,source);insert.bindLong(2,stamp);insert.bindLong(3,token);
+         insert.bindLong(4,r.cents);insert.bindString(5,r.category);
+         id=insert.executeInsert();
+         if(id<=0)return false;
+       }
      }
+     db.setTransactionSuccessful();
+     recovered=id;
    }finally{db.endTransaction();}
+   inboxChanged();
+   Prompt.later(recovered);
+   return true;
  }
  private final java.util.concurrent.ExecutorService writer=java.util.concurrent.Executors.newSingleThreadExecutor();
  void capture(String source,Rule.Result result,boolean page){capture(source,result,page,System.currentTimeMillis(),0);}
@@ -94,7 +115,7 @@ class Book extends SQLiteOpenHelper {
  }
  private synchronized void writeCapture(String source,Rule.Result result,boolean page,long stamp,long token,boolean review){
    try{
-     if(Inbox.enqueue(getWritableDatabase(),source,result,stamp,token,review||Prompt.review())){
+     if(Inbox.enqueue(this,getWritableDatabase(),source,result,stamp,token,review||Prompt.review())){
        Diagnostics.log(source,page,result.cents>0?"待确认或已合并":result.reason+" · 待核对");return;
      }
      boolean saved=record(source,result);
@@ -104,7 +125,7 @@ class Book extends SQLiteOpenHelper {
  }
  private boolean record(String source,Rule.Result result){
    long cents=result.cents;
-   boolean fresh;
+   boolean fresh,cleaned;
    long now=System.currentTimeMillis();
    SQLiteDatabase db=getWritableDatabase();
    db.beginTransaction();
@@ -113,17 +134,24 @@ class Book extends SQLiteOpenHelper {
      String[] args={source,""+cents};
      try(Cursor c=db.rawQuery("SELECT 1 FROM recent WHERE source=? AND cents=?",args)){
        fresh=!c.moveToFirst();
-       if(fresh)save(0,-cents,result.category,"",source,now);
+       if(fresh&&!writeBill(0,-cents,result.category,"",source,now))throw new SQLiteException();
      }
      db.delete("recent","source=? AND cents=?",args);
      db.execSQL("INSERT INTO recent VALUES(?,?,?)",new Object[]{source,cents,now});
-     db.delete("inbox","review=0 AND source=? AND stamp BETWEEN ? AND ?",new String[]{source,""+(now-10000),""+(now+10000)});
+     cleaned=db.delete("inbox","review=0 AND known=0 AND source=? AND stamp BETWEEN ? AND ?",new String[]{source,""+(now-10000),""+(now+10000)})>0;
      db.setTransactionSuccessful();
    }finally{db.endTransaction();}
+   if(fresh)dataRevision.incrementAndGet();
+   if(cleaned)inboxChanged();
    Prompt.sync();
    return fresh;
  }
  synchronized boolean save(long id,long cents,String category,String note,String source,long stamp){
+   if(!writeBill(id,cents,category,note,source,stamp))return false;
+   dataRevision.incrementAndGet();
+   return true;
+ }
+ private boolean writeBill(long id,long cents,String category,String note,String source,long stamp){
    if(category==null||note==null||source==null)return false;
    category=category.trim();
    if(category.isEmpty())category="其他";
@@ -163,7 +191,29 @@ class Book extends SQLiteOpenHelper {
    }
    return rows.toString();
  }
- java.util.List<Memo.Entry> recentMemos(){
+ private static final class Snapshot {
+   final long version;
+   final Memo.Index index;
+   Snapshot(long version,Memo.Index index){this.version=version;this.index=index;}
+ }
+ private volatile Snapshot memos;
+ private final Object memoLock=new Object();
+ Memo.Index memoIndex(){
+   Snapshot cached=memos;
+   if(cached!=null&&cached.version==dataRevision.get())return cached.index;
+   synchronized(memoLock){
+     for(;;){
+       long version=dataRevision.get();
+       cached=memos;
+       if(cached!=null&&cached.version==version)return cached.index;
+       Memo.Index index=new Memo.Index(recentMemos());
+       if(version!=dataRevision.get())continue;
+       memos=new Snapshot(version,index);
+       return index;
+     }
+   }
+ }
+ private java.util.List<Memo.Entry> recentMemos(){
    java.util.List<Memo.Entry> list=new java.util.ArrayList<>();
    try(Cursor c=getReadableDatabase().rawQuery(
        "SELECT note,category,cents,stamp FROM bills WHERE note IS NOT NULL AND note!='' ORDER BY stamp DESC,id DESC LIMIT 2000",null)){
@@ -173,12 +223,12 @@ class Book extends SQLiteOpenHelper {
  }
  String memoSuggest(String query,int sign,int limit){
    JSONArray arr=new JSONArray();
-   for(Memo.Stat st:Memo.suggest(recentMemos(),query,sign,Math.max(1,Math.min(20,limit)),System.currentTimeMillis())){
+   for(Memo.Stat st:memoIndex().suggest(query,sign,Math.max(1,Math.min(20,limit)),System.currentTimeMillis())){
      arr.put(new JSONArray().put(st.label).put(st.topCategory).put(st.count).put(st.avgCents()).put(st.totalCents).put(st.lastStamp));
    }
    return arr.toString();
  }
  String memoCategory(String memo,int sign){
-   return Memo.learnedCategory(recentMemos(),memo,sign);
+   return memoIndex().learnedCategory(memo,sign);
  }
 }

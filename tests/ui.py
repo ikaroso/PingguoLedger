@@ -7,11 +7,11 @@ with sync_playwright() as driver:
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script("""let data=[],seq=0,prefs={}; window.Ledger={
-      inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
+      revision:()=>String(window.rev||0),setSensorActive:v=>{window.sensor=v;window.sensorChanges=(window.sensorChanges||0)+1},inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['1.9.1',34,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
-      exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length};toast('已保存总结海报 PNG',2600)},
+      appInfo:()=>JSON.stringify(['1.9.2',35,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length,size:Array.from(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).slice(16,24))};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
       review:()=>true,delay:()=>200,timeout:()=>0,
@@ -150,7 +150,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','1.9.1','Build 34','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','1.9.2','Build 35','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -191,6 +191,15 @@ with sync_playwright() as driver:
     page.click('.wide')
     assert '已跳过' in page.inner_text('#report')
     page.get_by_text('查看真实服务诊断',exact=False).click()
+    page.evaluate("""()=>{
+      const review=Ledger.review
+      Ledger.review=()=>false
+      Ledger.pending=()=>JSON.stringify([[Date.now(),0,'交通'],[Date.now(),100,'购物']])
+      checkPending()
+      Ledger.review=review
+    }""")
+    assert '¥ 0.00（免密/抵扣）' in page.inner_text('#pending')
+    assert page.locator('#pending button').all_text_contents()==['待确认','补记']
     assert '已连接' in page.inner_text('main') and '1000' in page.inner_text('main')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:08').getTime()
@@ -212,7 +221,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v1.9.1' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v1.9.2' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -264,7 +273,7 @@ with sync_playwright() as driver:
     page.evaluate("""()=>{Ledger.inbox=()=>1;Ledger.pendingRows=()=>JSON.stringify([[2,'支付宝',Date.now(),123456,'购物']]);go(5)}""")
     page.wait_for_timeout(200)
     page.screenshot(path='out/pending-dark.png')
-    # Test Physics Coin Jar, Year Heatmap, 24h Clock Ring & 3D Parallax
+    # Test Year Heatmap, 24h Clock Ring & 3D Parallax
     page.emulate_media(color_scheme='light')
     page.evaluate("""()=>{
       Ledger.inbox=()=>0
@@ -284,29 +293,34 @@ with sync_playwright() as driver:
       Ledger.rows=(s,e)=>JSON.stringify(sample.filter(x=>x[5]>=s&&x[5]<e))
       go(1)
     }""")
-    page.evaluate('onTilt(3.2, 4.5, 0)')
+    page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))')
+    assert page.evaluate('window.sensor===true')
+    page.evaluate('onTilt(3.2, 4.5)')
     page.wait_for_timeout(160)
+    assert page.evaluate("""()=>{
+      const before=sensorChanges,hero=card
+      Ledger.isDark=()=>true;syncTheme()
+      const dark=getComputedStyle(document.body).backgroundColor
+      Ledger.isDark=()=>false;syncTheme()
+      delete Ledger.isDark
+      if(dark!=='rgb(15, 23, 20)'||getComputedStyle(document.body).backgroundColor!=='rgb(244, 246, 241)'||!hero.isConnected)return false
+      refresh()
+      return sensorChanges===before&&sensor&&card!==hero
+    }""")
+    page.wait_for_timeout(80)
     assert 'perspective' in (page.get_attribute('.card','style') or '')
     # Verify all 6 time-of-day hero scenes & hour mapping render cleanly while tilted
     assert page.evaluate('[0,5,6,10,11,13,14,16,17,19,20,23].map(h=>currentSkyKey(h))')==['dawn','dawn','morning','morning','noon','noon','afternoon','afternoon','evening','evening','night','night']
     for sky_k in ('dawn','morning','noon','afternoon','evening','night'):
         page.evaluate(f"setSkyMode('{sky_k}')")
-        page.evaluate('onTilt(3.2, 4.5, 0)')
+        page.evaluate('onTilt(3.2, 4.5)')
         page.wait_for_timeout(80)
         assert page.get_attribute('.art','data-sky')==sky_k
         page.locator('.card').screenshot(path=f'out/sky-{sky_k}.png')
     page.evaluate("setSkyMode('auto')")
+    assert page.locator('.subTabs button').all_text_contents()==['分类总览','全年洞察','实验统计']
+    page.click('#sv0')
     page.click('#sv1')
-    page.wait_for_selector('#jarCanvas')
-    page.evaluate('onTilt(2.5, 6.2, 5.5)')
-    assert page.evaluate('jarState.sparks.length>0')
-    page.click('#jarShake')
-    page.wait_for_timeout(520)
-    page.screenshot(path='out/stats-jar.png')
-    coin_pt=page.evaluate("""()=>{const c=jarState.coins[0],r=document.getElementById('jarCanvas').getBoundingClientRect();return {x:r.left+c.x,y:r.top+c.y}}""")
-    page.mouse.click(coin_pt['x'],coin_pt['y'])
-    assert '¥ ' in page.inner_text('#jarPick') and '编辑' in page.inner_text('#jarPick')
-    page.click('#sv2')
     page.wait_for_selector('.clockSvg')
     assert page.locator('.heatCell').count()>=365
     assert page.locator('.clockSvg line').count()==24
@@ -346,11 +360,8 @@ with sync_playwright() as driver:
     page.emulate_media(color_scheme='dark')
     page.wait_for_timeout(180)
     page.screenshot(path='out/stats-insights-dark.png')
-    page.click('#sv1')
-    page.wait_for_timeout(450)
-    page.screenshot(path='out/stats-jar-dark.png')
     page.set_viewport_size(dict(width=320,height=680))
-    page.click('#sv2')
+    page.click('#sv1')
     assert page.evaluate('document.body.scrollWidth<=320')
     # Test Experimental Analytics Lab (实验性统计功能) + Memo Autocomplete & Learning
     page.emulate_media(color_scheme='light')
@@ -370,12 +381,19 @@ with sync_playwright() as driver:
         [211,-8500,'娱乐','周末电影','微信',new Date(2026,11,19,20,30).getTime()],
         [212,-2400,'餐饮·午餐','楼下老王面馆','微信',new Date(2026,10,15,12,30).getTime()],
         [213,-26000,'购物','日用品','支付宝',new Date(2026,10,10,15,0).getTime()],
+        [215,-3000,'购物','小"店&茶','微信',new Date(2026,11,15).getTime()],
+        [216,-1800,'餐饮','瑞幸咖啡','微信',new Date(2026,10,15).getTime()],
+        [217,-1800,'餐饮','瑞幸咖啡','微信',new Date(2026,9,15).getTime()],
         [214,-22000,'购物','秋装外套','支付宝',new Date(2026,9,12,15,0).getTime()]
       ]
       Ledger.budget=()=>500000
-      Ledger.rows=(s,e)=>JSON.stringify(labSample.filter(x=>x[5]>=s&&x[5]<e))
-      month=new Date(2026,11,1);go(1);setStatsView(3)
+      Ledger.rows=(s,e)=>{window.queries++;return JSON.stringify(labSample.filter(x=>x[5]>=s&&x[5]<e))}
+      month=new Date(2026,11,1);go(1);window.queries=0
     }""")
+    page.click('#sv2')
+    assert page.evaluate('window.queries')==1
+    page.evaluate('window.hero=document.querySelector(".card");syncResume()')
+    assert page.evaluate('hero.isConnected && window.queries===1')
     page.wait_for_selector('.labBanner')
     lab_text=page.inner_text('main')
     for expected in ('实验性统计功能','预算燃尽与月底预测','近 6 个月趋势与环比','桑基流向图','大额 Top 5 与二八占比','拿铁因子','消费习惯与生活结构','恩格尔系数','常去商户 / 备注聚合榜','固定开支雷达与异常体检','房租','离线账单总结海报'):
@@ -384,6 +402,12 @@ with sync_playwright() as driver:
     # Interactive Sankey click
     page.locator('.skFlow').first.click()
     assert '占 ' in page.inner_text('#sankeyInfo')
+    assert '周期常购' in lab_text and '刚性固定开支约 ¥ 3,000.00' in lab_text
+    page.evaluate("setLatteCap(2000);setLabMemoScope('3m')")
+    page.locator('#merchants .heatBill',has_text='小"店&茶').click()
+    assert '「小"店&茶」明细' in page.inner_text('#merchants')
+    page.evaluate("setLabMemoScope('month')")
+    assert page.evaluate('hero.isConnected && window.queries===1')
     # Interactive Merchant drill-down & click-to-edit
     page.locator('.labCard:has-text("常去商户") .heatBill:has-text("瑞幸咖啡")').click()
     assert '「瑞幸咖啡」明细' in page.inner_text('main')
@@ -395,10 +419,19 @@ with sync_playwright() as driver:
     page.locator('#posterCanvas').scroll_into_view_if_needed()
     page.wait_for_timeout(150)
     page.screenshot(path='out/lab-poster.png')
-    page.click('#posterMaskBtn')
+    assert page.evaluate('!window.sensor && $("posterCanvas").width===340 && $("posterCanvas").height===470')
+    assert page.evaluate("""()=>{
+      $('posterMaskBtn').click()
+      const ctx=$('posterCanvas').getContext('2d')
+      return !posterObserver&&ctx.getImageData(170,235,1,1).data[3]>0
+    }""")
+    assert page.evaluate('hero.isConnected && window.queries===1')
+    page.evaluate("setPosterOpt('scope','year');setLabMemoScope('year');setPosterOpt('scope','month')")
+    assert page.evaluate('hero.isConnected && window.queries===2')
     assert '已脱敏' in page.inner_text('#posterMaskBtn')
     page.click('#savePosterBtn')
     assert page.evaluate('window.exportedPng && window.exportedPng.len > 1000')
+    assert page.evaluate('window.exportedPng.size')==[0,0,2,168,0,0,3,172]
     # Narrow 320px & dark mode check for Experimental Lab
     page.set_viewport_size(dict(width=320,height=680))
     assert page.evaluate('document.body.scrollWidth<=320')
@@ -429,12 +462,21 @@ with sync_playwright() as driver:
     page.click('.add')
     page.fill('#value','0')
     page.fill('#note','哈啰骑行卡0元免密')
+    page.evaluate('window.hero=document.querySelector(".card");window.rev=1;syncResume()')
+    assert page.evaluate('hero.isConnected && !window.sensor && document.activeElement.id==="note"')
+    assert page.input_value('#note')=='哈啰骑行卡0元免密'
     page.get_by_text('交通',exact=True).click()
     page.click('.primary')
     assert '0.00' in page.inner_text('.bill') and '−0.00' not in page.inner_text('.bill')
     page.click('.bill')
     assert page.is_visible('#minus.active')
     page.evaluate('back()')
+    page.locator('.bill').hover()
+    page.mouse.down()
+    page.wait_for_timeout(650)
+    page.mouse.up()
+    assert '删除这笔支出？' in page.inner_text('.removal')
+    page.click('#keep')
     assert page.evaluate('window.haptics>0')
     assert not errors, errors
     print('UI tests passed')

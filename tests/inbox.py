@@ -14,44 +14,98 @@ def sql(text, prefix):
 for name in ('inbox','bills','recent'):
     db.execute(next(q for q in re.findall(r'"(CREATE TABLE [^"]+)"',book) if name+'(' in q))
 db.execute("INSERT INTO inbox(source,stamp,token) VALUES('微信',1000,11)")
-for q in re.findall(r'"((?:ALTER TABLE|CREATE TABLE)[^"]+)"',inbox):
-    db.execute(q)
-assert db.execute('SELECT cents,review,deferred FROM inbox').fetchone()==(0,0,0)
+v3,v4=inbox.split('static void upgradeKnown')
+def migrate(conn, block):
+    for q in re.findall(r'db.execSQL\("([^"]+)"',block):
+        conn.execute(q)
 
-def match(table,src,stamp,key,cents):
+v4=v4.split('static class Item')[0]
+# v1 had only bills/recent. v2 added a queue with no amount or review columns.
+for version in (1,2):
+    legacy=sqlite3.connect(':memory:')
+    legacy.execute(sql(book,'CREATE TABLE bills('))
+    legacy.execute(sql(book,'CREATE TABLE recent('))
+    legacy.execute("INSERT INTO bills(cents,note) VALUES(-500,'保留')")
+    legacy.execute(sql(book,'CREATE TABLE IF NOT EXISTS inbox('))
+    if version==2:
+        legacy.execute("INSERT INTO inbox(source,stamp,token) VALUES('微信',1000,11)")
+    migrate(legacy,v3)
+    migrate(legacy,v4)
+    assert legacy.execute('SELECT cents,note FROM bills').fetchall()==[(-500,'保留')]
+    assert legacy.execute('SELECT id,known FROM inbox').fetchall()==([(1,0)] if version==2 else [])
+    assert legacy.execute('PRAGMA integrity_check').fetchone()==('ok',)
+    legacy.close()
+
+migrate(db,v3)
+assert db.execute('SELECT cents,review,deferred FROM inbox').fetchone()==(0,0,0)
+db.execute("INSERT INTO inbox(source,stamp,token,cents,category,deferred) VALUES('旧',100,1,0,'交通',1),('旧',101,2,123,'',0)")
+db.execute("INSERT INTO handled VALUES('旧',100,1,500)")
+migrate(db,v4)
+assert db.execute('SELECT id,known,deferred FROM inbox ORDER BY id').fetchall()==[(1,0,0),(2,1,1),(3,1,0)]
+assert db.execute('SELECT known FROM handled').fetchone()==(1,)
+db.execute("DELETE FROM inbox WHERE source='旧'")
+
+def match(table,src,stamp,key,cents,known=None):
+    if known is None: known=int(cents>0)
     where=sql(inbox,'source=? AND stamp BETWEEN')
-    args=tuple(map(str,(src,stamp-10000,stamp+10000,key,key,cents,cents,stamp)))
-    return db.execute('SELECT rowid FROM '+table+' WHERE '+where+' ORDER BY ABS(stamp-?) LIMIT 1',args).fetchone()
+    args=tuple(map(str,(src,stamp-10000,stamp+10000,key,key,cents,int(known),stamp)))
+    return db.execute('SELECT rowid FROM '+table+' WHERE '+where+' ORDER BY known DESC,ABS(stamp-?) LIMIT 1',args).fetchone()
 
 assert match('inbox','微信',2000,0,1250)==(1,)
-db.execute(sql(inbox,'UPDATE inbox SET cents='),(1250,'餐饮',0,1))
+db.execute(sql(inbox,'UPDATE inbox SET cents='),(1250,'餐饮',1,0,1))
 assert match('inbox','微信',2200,11,1250)==(1,)
 assert not match('inbox','微信',2200,12,1250)
 assert not match('inbox','微信',2200,11,1500)
 assert not match('inbox','支付宝',2200,11,1250)
 db.execute(sql(book,'UPDATE inbox SET deferred'),(1,))
-db.execute(sql(inbox,'INSERT OR IGNORE INTO inbox'),('支付宝',3500,42,1280,'购物',1))
-assert db.execute('SELECT id FROM inbox WHERE deferred=0').fetchall()==[(2,)]
+db.execute(sql(inbox,'INSERT OR IGNORE INTO inbox'),('支付宝',3500,42,1280,'购物',1,1))
+assert db.execute('SELECT id FROM inbox WHERE deferred=0').fetchall()==[(4,)]
 assert db.execute('SELECT count(*) FROM bills').fetchone()==(0,)
 assert db.execute(sql(book,'SELECT 1 FROM bills WHERE stamp BETWEEN'),('0','5000','-1280')).fetchone()
-db.execute("DELETE FROM inbox WHERE review=0 AND source='支付宝' AND stamp BETWEEN 0 AND 5000")
+db.execute('DELETE FROM inbox WHERE '+sql(book,'review=0 AND known=0'),('支付宝',0,5000))
 assert db.execute('SELECT count(*) FROM inbox').fetchone()==(2,)
-db.execute(sql(book,'INSERT INTO handled'),(1280,2))
-db.execute('DELETE FROM inbox WHERE id=2')
+db.execute(sql(book,'INSERT INTO handled'),(1280,0,4))
+db.execute('DELETE FROM inbox WHERE id=4')
 assert match('handled','支付宝',4000,0,1280)
 assert not match('handled','支付宝',4000,43,1280)
 assert db.execute('SELECT count(*) FROM bills').fetchone()==(0,)
 # Regression: confirming a cents=0 item (e.g. hidden WeChat amount) with 2500 stores 2500 in handled,
 # so a different 300 payment within 10s (token=0) is NOT swallowed!
-db.execute(sql(inbox,'INSERT OR IGNORE INTO inbox'),('微信',5000,77,0,'',1))
+db.execute(sql(inbox,'INSERT OR IGNORE INTO inbox'),('微信',5000,77,0,'',1,0))
 wx_id=db.execute("SELECT id FROM inbox WHERE source='微信' AND token=77").fetchone()[0]
-db.execute(sql(book,'INSERT INTO handled'),(2500,wx_id))
+db.execute(sql(book,'INSERT INTO handled'),(2500,1,wx_id))
 db.execute('DELETE FROM inbox WHERE id=?',(wx_id,))
 assert match('handled','微信',5500,77,0)
 assert match('handled','微信',5500,0,2500)
 assert not match('handled','微信',5500,0,300)
 # Regression: recoverToInbox clears matching handled row so explicitly recovered Alipay bill enters inbox
-db.execute("DELETE FROM handled WHERE source=? AND stamp BETWEEN ? AND ? AND (token=? OR token=0 OR ?='0') AND (cents=? OR cents=0)",
+db.execute('DELETE FROM handled WHERE '+sql(book,'source=? AND stamp BETWEEN'),
            ('支付宝','-6500','13500','42','42','1280'))
 assert not match('handled','支付宝',4000,42,1280)
-print('SQLite migration, matching, deferred review, recovery and dismissal passed')
+
+insert=sql(inbox,'INSERT OR IGNORE INTO inbox(')
+zero=db.execute(insert,('支付宝',20000,42,0,'交通',0,1)).lastrowid
+assert match('inbox','支付宝',20100,0,0,True)==(zero,)
+assert not match('inbox','支付宝',20100,0,500)
+positive=db.execute(insert,('支付宝',20000,42,500,'交通',1,1)).lastrowid
+assert positive!=zero and match('inbox','支付宝',20100,42,500)==(positive,)
+db.execute(insert,('支付宝',20001,77,0,'',0,0))
+db.execute(insert,('支付宝',20002,78,0,'',1,0))
+assert db.execute('DELETE FROM inbox WHERE '+sql(book,'review=0 AND known=0'),('支付宝',10000,30000)).rowcount==1
+assert db.execute('SELECT token FROM inbox WHERE stamp>=20000 ORDER BY id').fetchall()==[(42,),(42,),(78,)]
+db.execute(sql(book,'INSERT INTO handled'),(0,0,zero))
+assert match('handled','支付宝',20100,42,0,True)
+assert not match('handled','支付宝',20100,42,500)
+
+has=sql(book,'SELECT 1 FROM bills WHERE stamp BETWEEN')
+db.execute(insert,('支付宝',90000,1,0,'',0,0))
+assert not db.execute(has,('80000','100000','0')).fetchone()
+db.execute(sql(book,'UPDATE inbox SET cents='),(0,'交通',1,db.execute('SELECT id FROM inbox WHERE stamp=90000').fetchone()[0]))
+assert db.execute(has,('80000','100000','0')).fetchone()
+db.execute(sql(book,'INSERT OR IGNORE INTO inbox('),('支付宝',110000,2,0,'交通'))
+assert db.execute('SELECT review,known,cents FROM inbox WHERE stamp=110000').fetchone()==(1,1,0)
+db.execute("INSERT INTO bills(source,stamp,cents) VALUES('支付宝',120000,-800)")
+skip=sql(inbox,'SELECT count(*) FROM bills WHERE source=')
+for known,cents,expected in [('0',0,1),('1',0,0),('1',-800,1)]:
+    assert db.execute(skip,('支付宝',110000,130000,known,cents)).fetchone()==(expected,)
+print('SQLite v1/v2/v3 to v4 migration, matching, deferred review, zero recovery, cleanup and dismissal passed')

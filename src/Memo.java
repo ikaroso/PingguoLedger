@@ -1,6 +1,7 @@
 package cn.pingguo.ledger;
 import java.text.Normalizer;
 import java.util.*;
+import java.util.regex.Pattern;
 
 final class Memo {
  static final class Entry {
@@ -13,19 +14,19 @@ final class Memo {
      this.stamp=stamp;
    }
  }
- static final class Stat {
+ private static final class Builder {
    final String key;
    String label,topCategory;
-   int count;
+   int count,paid;
    long totalCents,lastStamp;
    final Map<String,Integer> labels=new HashMap<>();
    final Map<String,Long> labelSeen=new HashMap<>();
    final Map<String,Integer> cats=new HashMap<>();
    final Map<String,Long> catSeen=new HashMap<>();
-   Stat(String key){this.key=key;}
+   Builder(String key){this.key=key;}
    void add(Entry e){
      String raw=e.note.trim();
-     count++;
+     count++;if(e.cents!=0)paid++;
      totalCents+=Math.abs(e.cents);
      if(e.stamp>lastStamp)lastStamp=e.stamp;
      int lc=labels.getOrDefault(raw,0)+1;
@@ -51,51 +52,73 @@ final class Memo {
      }
      topCategory=bestCat;
    }
-   long avgCents(){return count>0?Math.round(totalCents/(double)count):0;}
  }
-
+ static final class Stat {
+   final String key,label,topCategory,categoryKey;
+   final int count,paid;
+   final long totalCents,lastStamp;
+   Stat(Builder b){
+     b.finish();
+     key=b.key;label=b.label;topCategory=b.topCategory;categoryKey=normalize(topCategory);
+     count=b.count;paid=b.paid;totalCents=b.totalCents;lastStamp=b.lastStamp;
+   }
+   long avgCents(){return paid==0?0:Math.round(totalCents/(double)paid);}
+ }
+ private static final Pattern spaces=Pattern.compile("[\\s\\p{Z}]+");
+ private static final Pattern edges=Pattern.compile("^[·,，.。!！#\\-_—/()（）]+|[·,，.。!！#\\-_—/()（）]+$");
  static String normalize(String raw){
    if(raw==null)return "";
-   String s=Normalizer.normalize(raw,Normalizer.Form.NFKC).trim().replaceAll("[\\s\\p{Z}]+"," ");
-   s=s.replaceAll("^[·,，.。!！#\\-_—/()（）]+|[·,，.。!！#\\-_—/()（）]+$","");
-   return s.toLowerCase(Locale.ROOT);
+   String s=spaces.matcher(Normalizer.normalize(raw,Normalizer.Form.NFKC).trim()).replaceAll(" ");
+   return edges.matcher(s).replaceAll("").toLowerCase(Locale.ROOT);
  }
 
- static List<Stat> aggregate(List<Entry> entries,int sign){
-   Map<String,Stat> map=new HashMap<>();
-   if(entries!=null){
-     for(Entry e:entries){
+ static final class Index {
+   private final Map<String,Stat> income,expense;
+   private final List<Stat> incomes,expenses;
+   Index(List<Entry> entries){
+     Map<String,Builder> pos=new HashMap<>(),neg=new HashMap<>();
+     if(entries!=null)for(Entry e:entries){
        if(e==null)continue;
-       if(sign>0&&e.cents<=0)continue;
-       if(sign<0&&e.cents>0)continue;
        String key=normalize(e.note);
-       if(key.isEmpty())continue;
-       Stat st=map.get(key);
-       if(st==null){st=new Stat(key);map.put(key,st);}
-       st.add(e);
+       if(!key.isEmpty())(e.cents>0?pos:neg).computeIfAbsent(key,Builder::new).add(e);
      }
+     income=freeze(pos);expense=freeze(neg);
+     incomes=Collections.unmodifiableList(new ArrayList<>(income.values()));
+     expenses=Collections.unmodifiableList(new ArrayList<>(expense.values()));
    }
-   List<Stat> out=new ArrayList<>(map.values());
-   for(Stat st:out)st.finish();
-   return out;
+   private static Map<String,Stat> freeze(Map<String,Builder> builders){
+     Map<String,Stat> out=new HashMap<>();
+     for(Builder b:builders.values())out.put(b.key,new Stat(b));
+     return Collections.unmodifiableMap(out);
+   }
+   String learnedCategory(String memo,int sign){
+     Stat st=(sign>0?income:expense).get(normalize(memo));
+     return st==null?"":st.topCategory;
+   }
+   List<Stat> suggest(String query,int sign,int limit,long now){
+     return rank(sign>0?incomes:expenses,normalize(query),limit,now);
+   }
  }
 
  static List<Stat> suggest(List<Entry> entries,String query,int sign,int limit,long now){
-   String q=normalize(query);
-   List<Stat> all=aggregate(entries,sign);
-   List<Stat> matched=new ArrayList<>();
+   return new Index(entries).suggest(query,sign,limit,now);
+ }
+ private static List<Stat> rank(List<Stat> all,String q,int limit,long now){
+   if(limit<=0)return Collections.emptyList();
+   List<Stat> matched=new ArrayList<>(Math.min(limit,all.size()));
+   double[] scores=new double[Math.min(limit,all.size())];
    for(Stat st:all){
-     if(q.isEmpty()||st.key.contains(q)||st.label.toLowerCase(Locale.ROOT).contains(q)
-         ||st.topCategory.toLowerCase(Locale.ROOT).contains(q)){
-       matched.add(st);
-     }
+     if(!q.isEmpty()&&!st.key.contains(q)&&!st.categoryKey.contains(q))continue;
+     double value=score(st,q,now);
+     int pos=matched.size();
+     while(pos>0&&(scores[pos-1]<value||
+          (scores[pos-1]==value&&matched.get(pos-1).lastStamp<st.lastStamp)))pos--;
+     if(pos>=limit)continue;
+     if(matched.size()==limit)matched.remove(limit-1);
+     System.arraycopy(scores,pos,scores,pos+1,matched.size()-pos);
+     scores[pos]=value;matched.add(pos,st);
    }
-   matched.sort((a,b)->{
-     double sa=score(a,q,now),sb=score(b,q,now);
-     int cmp=Double.compare(sb,sa);
-     return cmp!=0?cmp:Long.compare(b.lastStamp,a.lastStamp);
-   });
-   return matched.size()>limit?matched.subList(0,limit):matched;
+   return matched;
  }
 
  private static double score(Stat st,String q,long now){
@@ -113,11 +136,6 @@ final class Memo {
  }
 
  static String learnedCategory(List<Entry> entries,String memo,int sign){
-   String key=normalize(memo);
-   if(key.isEmpty())return "";
-   for(Stat st:aggregate(entries,sign)){
-     if(st.key.equals(key))return st.topCategory;
-   }
-   return "";
+   return new Index(entries).learnedCategory(memo,sign);
  }
 }

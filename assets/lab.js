@@ -1,6 +1,6 @@
 // Experimental Offline Analytics Lab (统计 -> 实验统计)
 let labLatteCap=3000,labMemoScope='month',labMerchantKey='',labSankeyPick='',labPosterScope='month',labPosterMask=false
-let labCache={allRows:[],merchants:new Map(),sankeyNodes:new Map(),posterData:null}
+let labCache={}
 
 function normMemo(s){
  return String(s||'').normalize('NFKC').trim().replace(/\s+/g,' ')
@@ -31,8 +31,39 @@ function aggregateMemos(list,signFilter=-1){
  }
  return out
 }
-function labRowsRange(startMs,endMs){
- try{return JSON.parse(Ledger.rows(startMs,endMs))}catch(e){return []}
+function loadLab(rev){
+ const curKey=monthKeyOf(month),year=month.getFullYear()
+ const needYear=labMemoScope==='year'||labPosterScope==='year'
+ if(rev&&labCache.curKey===curKey&&labCache.year===year&&labCache.rev===rev){
+   if(needYear)ensureYear()
+   return labCache
+ }
+ const y0=+new Date(year,0,1),y1=+new Date(year+1,0,1),start=+shift(-5),end=+shift(1)
+ const all=JSON.parse(Ledger.rows(needYear?Math.min(y0,start):start,needYear?y1:end))
+ const rows6=needYear?all.filter(r=>r[5]>=start&&r[5]<end):all
+ labCache={curKey,year,rev,y0,y1,rows6,monthRows:rows6.filter(r=>r[5]>=+month),
+   rowsYear:needYear?all.filter(r=>r[5]>=y0):null,byId:new Map(all.map(r=>[r[0],r]))}
+ return labCache
+}
+function ensureYear(){
+ if(labCache.rowsYear)return
+ const {y0,y1,byId}=labCache
+ labCache.rowsYear=JSON.parse(Ledger.rows(y0,y1))
+ for(const r of labCache.rowsYear)byId.set(r[0],r)
+}
+function updateLabCard(id){
+ const {monthRows,rows6,rowsYear,out,inc,year}=labCache
+ const render={
+   sankey:()=>labSankeyCard(monthRows,out,inc),
+   latte:()=>labBigLatteCard(monthRows,out),
+   merchants:()=>labMerchantCard(monthRows,rows6,rowsYear),
+   poster:()=>labPosterCard(monthRows,rowsYear,out,inc,year,month.getMonth())
+ }
+ $(id).outerHTML=render[id]()
+ if(id==='poster'){
+   disconnectPoster()
+   drawPoster($('posterCanvas'),1)
+ }
 }
 function labPanel(monthRows,out,inc){
  const now=new Date(),y=month.getFullYear(),m=month.getMonth()
@@ -43,16 +74,8 @@ function labPanel(monthRows,out,inc){
  const elapsed=mode==='cur'?now.getDate():mode==='past'?totalDays:0
  const remaining=Math.max(0,totalDays-elapsed)
 
- // Load 6-month window once for trend, MoM, recurring & anomalies
- const rows6=labRowsRange(+shift(-5),nextStart)
- // Also load full year if merchant scope or poster needs year data
- const needYear=labMemoScope==='year'||labPosterScope==='year'
- const rowsYear=needYear?labRowsRange(+new Date(y,0,1),+new Date(y+1,0,1)):[]
- const dedup=new Map()
- for(const r of monthRows)dedup.set(r[0],r)
- for(const r of rows6)dedup.set(r[0],r)
- for(const r of rowsYear)dedup.set(r[0],r)
- labCache.allRows=[...dedup.values()]
+ const {rows6,rowsYear}=labCache
+ labCache.out=out;labCache.inc=inc
 
  // Build 6-month buckets
  const buckets=[]
@@ -219,8 +242,8 @@ function labTrendCard(buckets,curB,prevB){
 // 3. 3-Column SVG Sankey Cashflow Diagram
 function labSankeyCard(monthRows,out,inc){
  const pool=Math.max(out,inc)
- labCache.sankeyNodes=new Map()
- if(!pool)return '<section class="box labCard"><h3>钱去哪了 · 桑基流向图</h3><small class="labMuted">'+monthLabel()+'暂无收支流水，记账后自动生成资金流向图</small></section>'
+ labCache.sankeyNodes=[]
+ if(!pool)return '<section id="sankey" class="box labCard"><h3>钱去哪了 · 桑基流向图</h3><small class="labMuted">'+monthLabel()+'暂无收支流水，记账后自动生成资金流向图</small></section>'
  const incMap={},expMap={}
  for(const [,n,c] of monthRows){
    const p=c.split('·')[0]
@@ -256,39 +279,40 @@ function labSankeyCard(monthRows,out,inc){
  const ribbons=[],nodeSvg=[]
  let cyL=midY
  for(const n of L){
-   labCache.sankeyNodes.set(n.id,n)
+   const idx=labCache.sankeyNodes.push(n)-1
    const mh=midH*(n.val/pool),hl=labSankeyPick===n.id?' hl':labSankeyPick?' dim':''
    const x0=24,x1=midX,xm=(x0+x1)/2
-   ribbons.push('<path class="skFlow'+hl+'" data-sk="'+escapeAttr(n.id)+'" fill="'+n.color+'" d="M'+x0+' '+n.y.toFixed(1)+' C'+xm+' '+n.y.toFixed(1)+' '+xm+' '+cyL.toFixed(1)+' '+x1+' '+cyL.toFixed(1)+' L'+x1+' '+(cyL+mh).toFixed(1)+' C'+xm+' '+(cyL+mh).toFixed(1)+' '+xm+' '+(n.y+n.h).toFixed(1)+' '+x0+' '+(n.y+n.h).toFixed(1)+' Z" onclick="pickSankey(\''+escapeAttr(n.id)+'\')"/>')
-   nodeSvg.push('<rect class="skNode'+hl+'" x="12" y="'+n.y.toFixed(1)+'" width="12" height="'+n.h.toFixed(1)+'" rx="4" fill="'+n.color+'" onclick="pickSankey(\''+escapeAttr(n.id)+'\')"/>'+
+   ribbons.push('<path class="skFlow'+hl+'" data-sk="'+escapeAttr(n.id)+'" fill="'+n.color+'" d="M'+x0+' '+n.y.toFixed(1)+' C'+xm+' '+n.y.toFixed(1)+' '+xm+' '+cyL.toFixed(1)+' '+x1+' '+cyL.toFixed(1)+' L'+x1+' '+(cyL+mh).toFixed(1)+' C'+xm+' '+(cyL+mh).toFixed(1)+' '+xm+' '+(n.y+n.h).toFixed(1)+' '+x0+' '+(n.y+n.h).toFixed(1)+' Z" onclick="pickSankey('+idx+')"/>')
+   nodeSvg.push('<rect class="skNode'+hl+'" x="12" y="'+n.y.toFixed(1)+'" width="12" height="'+n.h.toFixed(1)+'" rx="4" fill="'+n.color+'" onclick="pickSankey('+idx+')"/>'+
      '<text x="29" y="'+(n.y+n.h/2+4).toFixed(1)+'" class="skLabel">'+escapeText(n.name)+' '+(100*n.val/pool).toFixed(0)+'%</text>')
    cyL+=mh
  }
  let cyR=midY
  for(const n of R){
-   labCache.sankeyNodes.set(n.id,n)
+   const idx=labCache.sankeyNodes.push(n)-1
    const mh=midH*(n.val/pool),hl=labSankeyPick===n.id?' hl':labSankeyPick?' dim':''
    const x0=midX+midW,x1=296,xm=(x0+x1)/2
-   ribbons.push('<path class="skFlow'+hl+'" data-sk="'+escapeAttr(n.id)+'" fill="'+n.color+'" d="M'+x0+' '+cyR.toFixed(1)+' C'+xm+' '+cyR.toFixed(1)+' '+xm+' '+n.y.toFixed(1)+' '+x1+' '+n.y.toFixed(1)+' L'+x1+' '+(n.y+n.h).toFixed(1)+' C'+xm+' '+(n.y+n.h).toFixed(1)+' '+xm+' '+(cyR+mh).toFixed(1)+' '+x0+' '+(cyR+mh).toFixed(1)+' Z" onclick="pickSankey(\''+escapeAttr(n.id)+'\')"/>')
-   nodeSvg.push('<rect class="skNode'+hl+'" x="296" y="'+n.y.toFixed(1)+'" width="12" height="'+n.h.toFixed(1)+'" rx="4" fill="'+n.color+'" onclick="pickSankey(\''+escapeAttr(n.id)+'\')"/>'+
+   ribbons.push('<path class="skFlow'+hl+'" data-sk="'+escapeAttr(n.id)+'" fill="'+n.color+'" d="M'+x0+' '+cyR.toFixed(1)+' C'+xm+' '+cyR.toFixed(1)+' '+xm+' '+n.y.toFixed(1)+' '+x1+' '+n.y.toFixed(1)+' L'+x1+' '+(n.y+n.h).toFixed(1)+' C'+xm+' '+(n.y+n.h).toFixed(1)+' '+xm+' '+(cyR+mh).toFixed(1)+' '+x0+' '+(cyR+mh).toFixed(1)+' Z" onclick="pickSankey('+idx+')"/>')
+   nodeSvg.push('<rect class="skNode'+hl+'" x="296" y="'+n.y.toFixed(1)+'" width="12" height="'+n.h.toFixed(1)+'" rx="4" fill="'+n.color+'" onclick="pickSankey('+idx+')"/>'+
      '<text x="291" y="'+(n.y+n.h/2+4).toFixed(1)+'" text-anchor="end" class="skLabel">'+escapeText(n.name)+' '+(100*n.val/pool).toFixed(0)+'%</text>')
    cyR+=mh
  }
- const picked=labCache.sankeyNodes.get(labSankeyPick)
+ const picked=labCache.sankeyNodes.find(n=>n.id===labSankeyPick)
  const info=picked
    ?'<i class="swatch" style="background:'+picked.color+'"></i><b>'+escapeText(picked.name)+'</b><span>'+(picked.side==='L'?'资金来源':'资金去向')+' · ¥ '+fmtMoney(picked.val)+'（占 '+(100*picked.val/pool).toFixed(1)+'%）</span>'
    :'轻点任意彩色流向查看精确金额与占比（资金池合计 ¥ '+fmtMoney(pool)+'）'
 
- return '<section class="box labCard"><div class="row"><h3>钱去哪了 · 桑基流向图</h3><small>来源 → 资金池 → 去向</small></div>'+
+ return '<section id="sankey" class="box labCard"><div class="row"><h3>钱去哪了 · 桑基流向图</h3><small>来源 → 资金池 → 去向</small></div>'+
    '<svg class="labSvg sankeySvg" viewBox="0 0 320 '+H+'">'+ribbons.join('')+
    '<rect x="'+midX+'" y="'+midY+'" width="'+midW+'" height="'+midH+'" rx="5" fill="var(--green)" opacity=".85"/>'+
    nodeSvg.join('')+'</svg>'+
-   '<div id="sankeyInfo" class="jarPick">'+info+'</div></section>'
+   '<div id="sankeyInfo" class="chartPick">'+info+'</div></section>'
 }
-function pickSankey(id){
+function pickSankey(idx){
+ const id=labCache.sankeyNodes[idx].id
  haptic(0)
  labSankeyPick=labSankeyPick===id?'':id
- refresh()
+ updateLabCard('sankey')
 }
 
 // 4. Big-Ticket Top 5 & Latte Factor
@@ -305,7 +329,7 @@ function labBigLatteCard(monthRows,out){
  for(const [,n,c] of small){const p=c.split('·')[0];smallCats[p]=(smallCats[p]||0)-n}
  const topSmallCat=Object.entries(smallCats).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>k+' ¥'+fmtMoney(v)).join(' · ')
 
- return '<section class="box labCard"><div class="row"><h3>大额 Top 5 与二八占比</h3><span class="pill warn">占 '+top5Pct+'%</span></div>'+
+ return '<section id="latte" class="box labCard"><div class="row"><h3>大额 Top 5 与二八占比</h3><span class="pill warn">占 '+top5Pct+'%</span></div>'+
    '<p>前 '+top5.length+' 笔大额支出合计 <b>¥ '+fmtMoney(top5Sum)+'</b>，占'+monthLabel()+'总支出的 '+top5Pct+'%。</p>'+
    '<div class="labList">'+top5.map(([id,n,c,note,src,t],idx)=>'<button class="heatBill" onclick="edit('+id+')"><span class="catTitle"><em class="rankNum">'+(idx+1)+'</em><i class="swatch" style="background:'+catColor(c)+'"></i><span>'+escapeText(note||c)+' <small>'+shortStamp(t)+' · '+escapeText(src)+'</small></span></span><b>−¥ '+fmtMoney(n)+'</b></button>').join('')+'</div>'+
    '<div class="labDivider"></div>'+
@@ -316,7 +340,7 @@ function labBigLatteCard(monthRows,out){
    '<div class="labKpi"><small>小额笔均</small><b>¥ '+fmtMoney(small.length?Math.round(smallSum/small.length):0)+'</b><small>积少成多</small></div>'+
    '</div>'+(topSmallCat?'<small class="labMuted">主要流向：'+escapeText(topSmallCat)+'</small>':'')+'</section>'
 }
-function setLatteCap(v){haptic(0);labLatteCap=v;refresh()}
+function setLatteCap(v){haptic(0);labLatteCap=v;updateLabCard('latte')}
 
 // 5. Lifestyle Breakdown: Dining Subcats, Weekday/Weekend, Channels, Essential vs Discretionary & Engel
 function labLifestyleCard(monthRows,out,y,m,elapsed){
@@ -378,24 +402,32 @@ function labMerchantCard(monthRows,rows6,rowsYear){
  const start3=+shift(-2)
  const srcRows=labMemoScope==='year'?rowsYear:labMemoScope==='3m'?rows6.filter(r=>r[5]>=start3):monthRows
  const stats=aggregateMemos(srcRows,-1).sort((a,b)=>b.total-a.total||b.count-a.count)
- labCache.merchants=new Map(stats.map(s=>[s.key,s]))
  const top=stats.slice(0,10)
- const picked=labCache.merchants.get(labMerchantKey)
+ labCache.merchants=top
+ const picked=top.find(st=>st.key===labMerchantKey)
 
- return '<section class="box labCard"><div class="row"><h3>常去商户 / 备注聚合榜</h3><div class="miniPills">'+
+ return '<section id="merchants" class="box labCard"><div class="row"><h3>常去商户 / 备注聚合榜</h3><div class="miniPills">'+
    [['month','本月'],['3m','近3月'],['year','全年']].map(([k,n])=>'<button class="skyChip'+(labMemoScope===k?' active':'')+'" onclick="setLabMemoScope(\''+k+'\')">'+n+'</button>').join('')+
    '</div></div>'+
    (top.length?'<p>自动合并大小写与全半角备注，按累计支出排序；点击任意商户展开历史明细。</p><div class="labList">'+
-     top.map((st,i)=>'<button class="heatBill'+(labMerchantKey===st.key?' active':'')+'" onclick="pickMerchant(\''+escapeAttr(st.key)+'\')"><span class="catTitle"><em class="rankNum">'+(i+1)+'</em><i class="swatch" style="background:'+catColor(st.topCat)+'"></i><span>'+escapeText(st.label)+' <small>'+st.count+' 次 · 均 ¥'+fmtMoney(st.avg)+' · '+escapeText(st.topCat)+'</small></span></span><b>¥ '+fmtMoney(st.total)+'</b></button>').join('')+'</div>'+
+     top.map((st,i)=>'<button class="heatBill'+(labMerchantKey===st.key?' active':'')+'" onclick="pickMerchant('+i+')"><span class="catTitle"><em class="rankNum">'+(i+1)+'</em><i class="swatch" style="background:'+catColor(st.topCat)+'"></i><span>'+escapeText(st.label)+' <small>'+st.count+' 次 · 均 ¥'+fmtMoney(st.avg)+' · '+escapeText(st.topCat)+'</small></span></span><b>¥ '+fmtMoney(st.total)+'</b></button>').join('')+'</div>'+
      (picked?'<div class="heatDetail"><div class="row"><b>「'+escapeText(picked.label)+'」明细 · '+picked.count+' 笔</b><b>合计 ¥ '+fmtMoney(picked.total)+'</b></div><div class="heatBills">'+
        picked.items.slice(0,8).map(([id,n,c,,src,t])=>'<button class="heatBill" onclick="edit('+id+')"><span>'+shortStamp(t)+' <small>'+escapeText(src)+' · '+escapeText(c)+'</small></span><b>−¥ '+fmtMoney(n)+'</b></button>').join('')+
        (picked.items.length>8?'<small>仅展示最近 8 笔，共 '+picked.items.length+' 笔</small>':'')+'</div></div>':'')
      :'<small class="labMuted">当前时间范围内暂无带备注的支出记录；记账时填写商家或关键词后将自动聚合。</small>')+
    '</section>'
 }
-function escapeAttr(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}
-function setLabMemoScope(sc){haptic(0);labMemoScope=sc;labMerchantKey='';refresh()}
-function pickMerchant(k){haptic(0);labMerchantKey=labMerchantKey===k?'':k;refresh()}
+function escapeAttr(s){return escapeText(String(s)).replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
+function setLabMemoScope(sc){
+ haptic(0);labMemoScope=sc;labMerchantKey=''
+ if(sc==='year')ensureYear()
+ updateLabCard('merchants')
+}
+function pickMerchant(idx){
+ const k=labCache.merchants[idx].key
+ haptic(0);labMerchantKey=labMerchantKey===k?'':k
+ updateLabCard('merchants')
+}
 
 // 7. Recurring Fixed Expenses Radar & Anomaly Checkup
 function labRadarCard(rows6,monthRows,buckets,curKey){
@@ -408,20 +440,26 @@ function labRadarCard(rows6,monthRows,buckets,curKey){
    if(!key)continue
    const mk=monthKeyOf(new Date(t))
    let g=byMemo.get(key)
-   if(!g){g={label:raw,cat:c,months:new Map(),count:0};byMemo.set(key,g)}
-   g.months.set(mk,(g.months.get(mk)||0)-n);g.count++
+   if(!g){g={label:raw,cat:c,months:new Map(),counts:new Map()};byMemo.set(key,g)}
+   g.months.set(mk,(g.months.get(mk)||0)-n)
+   g.counts.set(mk,(g.counts.get(mk)||0)+1)
  }
  const recurring=[]
  for(const g of byMemo.values()){
    if(g.months.size<2)continue
    const vals=[...g.months.values()]
    const minV=Math.min(...vals),maxV=Math.max(...vals),avgV=Math.round(vals.reduce((s,v)=>s+v,0)/vals.length)
-   if(maxV<=minV*1.15||g.months.size>=3){
-     recurring.push({label:g.label,cat:g.cat,months:g.months.size,avg:avgV,steady:maxV<=minV*1.15})
+   const steady=maxV*100<=minV*115&&Math.max(...g.counts.values())<=2
+   if(steady||g.months.size>=3){
+     recurring.push({label:g.label,cat:g.cat,months:g.months.size,avg:avgV,steady})
    }
  }
  recurring.sort((a,b)=>b.avg-a.avg)
- const fixedMonthly=recurring.reduce((s,x)=>s+x.avg,0)
+ const fixed=recurring.filter(x=>x.steady),frequent=recurring.filter(x=>!x.steady)
+ const fixedMonthly=fixed.reduce((s,x)=>s+x.avg,0)
+
+ const renderList=list=>'<div class="labList">'+
+   list.slice(0,6).map(x=>'<div class="row labTinyRow"><span class="catTitle"><i class="swatch" style="background:'+catColor(x.cat)+'"></i>'+escapeText(x.label)+' <small>'+x.months+'个月</small></span><b>约 ¥'+fmtMoney(x.avg)+'/月</b></div>').join('')+'</div>'
 
  // Anomaly check: category surges & single-bill outliers
  const alerts=[]
@@ -444,9 +482,9 @@ function labRadarCard(rows6,monthRows,buckets,curKey){
 
  return '<section class="box labCard"><div class="row"><h3>固定开支雷达与异常体检</h3><span class="pill '+(alerts.length?'warn':'ok')+'">'+(alerts.length?alerts.length+' 项提醒':'状态平稳')+'</span></div>'+
    '<div class="labSubTitle">周期固定开支识别（近 6 个月）</div>'+
-   (recurring.length?'<p>识别出 <b>'+recurring.length+' 项</b>周期支出，预估每月刚性固定开支约 <b>¥ '+fmtMoney(fixedMonthly)+'</b>。</p><div class="labList">'+
-     recurring.slice(0,6).map(x=>'<div class="row labTinyRow"><span class="catTitle"><i class="swatch" style="background:'+catColor(x.cat)+'"></i>'+escapeText(x.label)+' <small>'+x.months+'个月'+(x.steady?' · 固定额':' · 周期')+'</small></span><b>约 ¥'+fmtMoney(x.avg)+'/月</b></div>').join('')+'</div>'
-     :'<small class="labMuted">连续记录 ≥ 2 个月含备注的房租、话费、会员等账单后将自动识别。</small>')+
+   '<p>识别出 <b>'+fixed.length+' 项</b>固定支出，预估每月刚性固定开支约 <b>¥ '+fmtMoney(fixedMonthly)+'</b>。</p>'+
+   (fixed.length?renderList(fixed):'<small class="labMuted">至少两个月，每月 1–2 笔，月支出波动不超过 15%。</small>')+
+   (frequent.length?'<div class="labSubTitle">周期常购（不计入固定开支）</div>'+renderList(frequent):'')+
    '<div class="labDivider"></div><div class="labSubTitle">消费波动体检</div>'+
    (alerts.length?alerts.map(a=>'<div class="diagRow"><div class="row"><b>'+escapeText(a.title)+'</b><span class="pill '+(a.level==='warn'?'warn':'neutral')+'">'+(a.level==='warn'?'波动提醒':'关注')+'</span></div><p>'+escapeText(a.text)+'</p></div>').join('')
      :'<small class="labMuted">当前未检测到异常暴涨或偏离均值的极端波动。</small>')+'</section>'
@@ -481,24 +519,39 @@ function labPosterCard(monthRows,rowsYear,out,inc,y,m){
    fileName:isYr?'苹果小账本_'+y+'年度总结.png':'苹果小账本_'+y+'_'+pad(m+1)+'月度总结.png',
    out:pOut,inc:pInc,expCount,topCats,topMer,peakBill,persona,engel,saveRate
  }
- return '<section class="box labCard"><div class="row"><h3>离线账单总结海报</h3><span class="pill ok">可导出 PNG</span></div>'+
+ return '<section id="poster" class="box labCard"><div class="row"><h3>离线账单总结海报</h3><span class="pill ok">可导出 PNG</span></div>'+
    '<div class="row posterCtrls"><div class="miniPills">'+
    '<button class="skyChip'+(labPosterScope==='month'?' active':'')+'" onclick="setPosterOpt(\'scope\',\'month\')">月度</button>'+
    '<button class="skyChip'+(labPosterScope==='year'?' active':'')+'" onclick="setPosterOpt(\'scope\',\'year\')">年度</button>'+
    '</div><button class="skyChip'+(labPosterMask?' active':'')+'" id="posterMaskBtn" onclick="setPosterOpt(\'mask\')">'+(labPosterMask?'已脱敏 · 隐藏金额':'脱敏隐藏金额')+'</button></div>'+
-   '<div class="posterWrap"><canvas id="posterCanvas"></canvas></div>'+
+   '<div class="posterWrap"><canvas id="posterCanvas" width="340" height="470"></canvas></div>'+
    '<button class="primary wide" id="savePosterBtn" onclick="exportPosterPng()">'+icon('导出')+'保存总结海报 PNG</button></section>'
 }
 function setPosterOpt(kind,val){
  haptic(0)
  if(kind==='scope')labPosterScope=val
  else labPosterMask=!labPosterMask
- refresh()
+ if(labPosterScope==='year')ensureYear()
+ updateLabCard('poster')
 }
-function drawPoster(){
- const c=$('posterCanvas'),d=labCache.posterData
- if(!c||!d)return
- const w=340,h=470,dpr=2
+let posterObserver
+function disconnectPoster(){
+ if(posterObserver)posterObserver.disconnect()
+ posterObserver=null
+}
+function mountPoster(){
+ disconnectPoster()
+ const c=$('posterCanvas')
+ if(!c)return
+ posterObserver=new IntersectionObserver(entries=>{
+   if(!c.isConnected||!entries.some(e=>e.isIntersecting))return
+   disconnectPoster()
+   drawPoster(c,1)
+ })
+ posterObserver.observe(c)
+}
+function drawPoster(c,dpr){
+ const d=labCache.posterData,w=340,h=470
  c.width=w*dpr;c.height=h*dpr
  c.style.width='100%';c.style.maxWidth=w+'px';c.style.height='auto'
  const g=c.getContext('2d')
@@ -565,10 +618,12 @@ function drawPoster(){
  g.fillText('苹果小账本 · 100% 纯本地离线统计生成',24,454)
 }
 function exportPosterPng(){
- const c=$('posterCanvas'),d=labCache.posterData
- if(!c||!d)return
+ const c=document.createElement('canvas'),d=labCache.posterData
+ if(!d)return
  haptic(1)
- const dataUrl=c.toDataURL('image/png')
+ let dataUrl
+ try{drawPoster(c,2);dataUrl=c.toDataURL('image/png')}
+ finally{c.width=c.height=0}
  const b64=dataUrl.split(',')[1]
  if(window.Ledger&&Ledger.exportPng){
    Ledger.exportPng(d.fileName,b64)

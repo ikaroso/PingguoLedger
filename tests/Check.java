@@ -184,6 +184,36 @@ public class Check {
      if(!csv.contains("2,2026-12-30,16:40:00,收入,1000.00,1000.00,工资,工资,手动,,\r\n"))throw new AssertionError(csv);
      n+=4;
    }catch(java.io.IOException e){throw new AssertionError(e);}
+   reminder("实付10元（免密支付）",1000);
+   reminder("已支付10元(商户:地铁)",1000);
+   for(String tail:new String[]{"支付3笔领红包","消费10积分兑好礼","累计消费500元","本月累计支出金额500元"})
+     reminder("你有一笔12.80元的支出，"+tail,1280);
+   for(String text:new String[]{"实付10元、另付5元","实付10元，还需支付￥5","已支付10元，再付 2.50 元",
+       "支出10元，另需支付1,500元","付款成功10元，另支付5元","实付10元、5元","实付10元，您有一笔5元的支出",
+       "支付成功 12.80元，优惠 0.01元","支付成功 12.80元；优惠 ￥1"}){
+     Rule.Result r=Rule.notification("支付宝","交易提醒",text,false);
+     if(!r.prompt||r.known()||r.cents!=0)throw new AssertionError(text);
+     n++;
+   }
+   reminder("已支付10元、支付5元",0);
+   for(String tail:new String[]{"(失败)","（取消）","(未完成)"}){
+     Rule.Result r=Rule.notification("支付宝","付款成功","已支付10元"+tail,false);
+     if(r.cents!=0||r.prompt)throw new AssertionError(tail);
+     n++;
+   }
+   for(String title:new String[]{"支付宝支付助手","扣款提醒","自动扣款","消费提醒","免密支付"}){
+     Rule.Result r=Rule.notification("支付宝",title,"实付0元（抵扣）",false);
+     if(!r.known()||!r.prompt||r.cents!=0)throw new AssertionError(title);
+     n++;
+   }
+   Memo.Index index=new Memo.Index(java.util.Arrays.asList(
+     new Memo.Entry("Tea","餐饮",-1200,1),new Memo.Entry("ＴＥＡ","购物",0,2),
+     new Memo.Entry("tea","工资",800,3),new Memo.Entry("骑行","交通",0,4)));
+   Memo.Stat tea=index.suggest("tea",-1,1,5).get(0);
+   if(tea.count!=2||tea.avgCents()!=1200||!"购物".equals(index.learnedCategory("Tea",-1))||
+      !"工资".equals(index.learnedCategory("tea",1))||index.suggest("骑",-1,1,5).get(0).avgCents()!=0||
+      !"交通".equals(index.learnedCategory("骑行",-1)))throw new AssertionError("Memo.Index");
+   n++;
    // Memo normalization, local aggregation, ranking & learned category tests
    if(!"kfc".equals(Memo.normalize("  ＫＦＣ！ "))||!"7-11".equals(Memo.normalize("7-11"))||!"".equals(Memo.normalize("  ")))
      throw new AssertionError("Memo.normalize failed");
