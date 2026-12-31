@@ -113,7 +113,33 @@ public class Check {
        "1,2024-02-29,10:20:30,收入,0,0,工资,工资,手动,,"})
      expect(read(old+bad,"UTF-8",db).errors==1);
  }
+ static void notices(){
+   NoticeSummary s=new NoticeSummary(128050,200000,12,1234,300000,2);
+   expect(s.title.equals("本月支出 ¥ 1,280.50 · 今日 ¥ 12.34"));
+   expect(s.progress==42&&s.text.equals("预算已用 42% · 剩余 ¥ 1,719.50 · 待确认 2 笔"));
+   expect(s.expanded.equals(s.text+"\n本月收入 ¥ 2,000.00 · 结余 ¥ 719.50 · 共 12 笔\n有 2 笔待确认付款，点击进入账本处理"));
+   s=new NoticeSummary(100,0,1,0,100,0);
+   expect(s.progress==100&&s.text.equals("预算已用 100% · 已达到限额"));
+   expect(s.expanded.equals(s.text+"\n本月收入 ¥ 0.00 · 结余 −¥ 1.00 · 共 1 笔"));
+   s=new NoticeSummary(1201,0,2,0,1000,0);
+   expect(s.progress==100&&s.text.equals("预算已用 120% · 超支 ¥ 2.01"));
+   expect(new NoticeSummary(9990,0,1,0,1000,0).text.equals("预算已用 999% · 超支 ¥ 89.90"));
+   s=new NoticeSummary(9991,0,1,0,1000,0);
+   expect(s.progress==100&&s.text.equals("预算已用 999%+ · 超支 ¥ 89.91"));
+   s=new NoticeSummary(0,0,0,0,10000,0);
+   expect(s.progress==0&&s.expanded.equals("预算已用 0% · 剩余 ¥ 100.00"));
+   s=new NoticeSummary(0,0,0,0,0,0);
+   expect(s.title.equals("本月支出 ¥ 0.00 · 今日 ¥ 0.00"));
+   expect(s.progress==-1&&s.text.equals("本月结余 ¥ 0.00 · 共 0 笔")&&s.expanded.equals(s.text));
+   s=new NoticeSummary(1,123456,2,1,0,1);
+   expect(s.text.equals("本月结余 ¥ 1,234.55 · 共 2 笔 · 待确认 1 笔"));
+   expect(s.expanded.equals(s.text+"\n本月收入 ¥ 1,234.56\n有 1 笔待确认付款，点击进入账本处理"));
+   s=new NoticeSummary(123456789,0,3,0,-1,0);
+   expect(s.expanded.equals("本月结余 −¥ 1,234,567.89 · 共 3 笔"));
+   expect(NoticeSummary.amount(-1).equals("−0.01"));
+ }
  public static void main(String[] args)throws Exception{
+   notices();
    long now=800000000L;
    FreshExpenses q=new FreshExpenses("bad,9:1:0,2:x:3,1:2,0:3:800000000,4:5:800000001",now);
    expect(q.encode().isEmpty());

@@ -3,6 +3,7 @@ import android.content.*;
 import android.database.*;
 import android.database.sqlite.*;
 import org.json.*;
+import java.time.*;
 import java.util.concurrent.atomic.AtomicLong;
 
 class Book extends SQLiteOpenHelper {
@@ -11,6 +12,7 @@ class Book extends SQLiteOpenHelper {
    if(instance==null)instance=new Book(c.getApplicationContext());
    return instance;
  }
+ private final Context app;
  private final SharedPreferences prefs;
  private synchronized String bookId(){
    String id=prefs.getString("bookId",null);
@@ -20,7 +22,7 @@ class Book extends SQLiteOpenHelper {
    }
    return id;
  }
- private Book(Context c){super(c,"ledger.db",null,5);prefs=c.getSharedPreferences("options",0);setWriteAheadLoggingEnabled(true);Prompt.init(c);}
+ private Book(Context c){super(c,"ledger.db",null,5);app=c;prefs=c.getSharedPreferences("options",0);setWriteAheadLoggingEnabled(true);Prompt.init(c);}
  private void createInbox(SQLiteDatabase db){
    db.execSQL("CREATE TABLE IF NOT EXISTS inbox(id INTEGER PRIMARY KEY AUTOINCREMENT,source TEXT,stamp INTEGER,token INTEGER,UNIQUE(source,stamp,token))");
  }
@@ -53,7 +55,7 @@ class Book extends SQLiteOpenHelper {
  Inbox.Item item(long id){return Inbox.find(getReadableDatabase(),id);}
  private final AtomicLong dataRevision=new AtomicLong(),inboxRevision=new AtomicLong();
  String revision(){return dataRevision.get()+":"+inboxRevision.get();}
- void inboxChanged(){inboxRevision.incrementAndGet();}
+ void inboxChanged(){inboxRevision.incrementAndGet();StatusNotice.sync(app);}
  synchronized void defer(long id){
    try(SQLiteStatement st=getWritableDatabase().compileStatement("UPDATE inbox SET deferred=1 WHERE id=? AND deferred=0")){
      st.bindLong(1,id);
@@ -84,6 +86,7 @@ class Book extends SQLiteOpenHelper {
    if(getWritableDatabase().delete("bills","id=?",new String[]{""+id})!=1)return false;
    FreshExpenses queue=freshQueue();queue.remove(id);storeFresh(queue.encode());
    dataRevision.incrementAndGet();
+   StatusNotice.sync(app);
    return true;
  }
  String pendingRows(){return Inbox.rows(getReadableDatabase());}
@@ -96,6 +99,27 @@ class Book extends SQLiteOpenHelper {
    return DatabaseUtils.longForQuery(getReadableDatabase(),
      "SELECT COALESCE(SUM(-cents),0) FROM bills WHERE cents<0 AND stamp>=? AND stamp<?",
      new String[]{""+start,""+month.getTimeInMillis()});
+ }
+ long budget(String key){
+   SharedPreferences p=app.getSharedPreferences("budget",0);
+   return p.getLong(key,p.getLong("default",0));
+ }
+ NoticeSummary noticeSummary(){
+   ZoneId zone=ZoneId.systemDefault();
+   LocalDate today=LocalDate.now(zone),first=today.withDayOfMonth(1);
+   String[] args={""+today.atStartOfDay(zone).toInstant().toEpochMilli(),
+     ""+today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
+     ""+first.atStartOfDay(zone).toInstant().toEpochMilli(),
+     ""+first.plusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli()};
+   try(Cursor c=getReadableDatabase().rawQuery(
+       "SELECT COALESCE(SUM(CASE WHEN cents<0 THEN -cents ELSE 0 END),0),"+
+       "COALESCE(SUM(CASE WHEN cents>0 THEN cents ELSE 0 END),0),COUNT(*),"+
+       "COALESCE(SUM(CASE WHEN cents<0 AND stamp>=? AND stamp<? THEN -cents ELSE 0 END),0) "+
+       "FROM bills WHERE stamp>=? AND stamp<?",args)){
+     c.moveToFirst();
+     return new NoticeSummary(c.getLong(0),c.getLong(1),c.getInt(2),c.getLong(3),
+       budget(YearMonth.from(today).toString()),countPending());
+   }
  }
  int countPending(){
    return (int)DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT count(*) FROM inbox",null);
@@ -195,7 +219,7 @@ class Book extends SQLiteOpenHelper {
      db.setTransactionSuccessful();
    }finally{db.endTransaction();}
    if(fresh){if(cents>=0)markFresh(rowId,stamp);dataRevision.incrementAndGet();}
-   if(cleaned)inboxChanged();
+   if(cleaned)inboxChanged();else if(fresh)StatusNotice.sync(app);
    Prompt.sync();
    return fresh;
  }
@@ -204,6 +228,7 @@ class Book extends SQLiteOpenHelper {
    if(rowId<0)return false;
    if(id==0&&cents<=0)markFresh(rowId,stamp);
    dataRevision.incrementAndGet();
+   StatusNotice.sync(app);
    return true;
  }
  private long writeBill(long id,long cents,String category,String note,String source,long stamp){
@@ -274,6 +299,7 @@ class Book extends SQLiteOpenHelper {
      db.setTransactionSuccessful();
    }finally{db.endTransaction();}
    dataRevision.incrementAndGet();
+   StatusNotice.sync(app);
    return true;
  }
  String list(long start,long end){

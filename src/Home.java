@@ -8,6 +8,7 @@ import java.io.File;
 import android.provider.Settings;
 import android.webkit.*;
 import android.view.*;
+import android.view.inputmethod.InputMethodManager;
 import android.view.accessibility.AccessibilityManager;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.hardware.*;
@@ -50,22 +51,28 @@ public class Home extends Activity implements SensorEventListener {
    super.onSaveInstanceState(state);
    if(pendingPng!=null)state.putString("poster",pendingPng.getName());
  }
- private boolean pendingOpenLedger,suppressPromptOnResume;
+ private boolean pendingOpenLedger,pendingQuickAdd,suppressPromptOnResume;
+ private boolean hideKeyboardOnResume;
  private long pendingLedgerStamp;
- private synchronized void queueLedger(long stamp){
+ private synchronized void queueLedger(long stamp,boolean quickAdd){
+   pendingQuickAdd=quickAdd;
    pendingLedgerStamp=stamp;pendingOpenLedger=true;
  }
  void openLedger(long stamp){
-   queueLedger(stamp);
+   queueLedger(stamp,false);
    web.evaluateJavascript("window.syncResume && syncResume()",null);
  }
  private void captureIntent(Intent intent){
    if(intent==null)return;
-   if(intent.getBooleanExtra("open_ledger",false)){
+   boolean quick=intent.getBooleanExtra("quick_add",false);
+   hideKeyboardOnResume=quick;
+   intent.removeExtra("quick_add");
+   if(quick||intent.getBooleanExtra("open_ledger",false)){
      // The JS bridge can consume the navigation before onResume.
      pendingReviewId=0;
      suppressPromptOnResume=true;
-     queueLedger(intent.getLongExtra("bill_stamp",-1L));
+     long now=System.currentTimeMillis();
+     queueLedger(quick?now:intent.getLongExtra("bill_stamp",now),quick);
      intent.removeExtra("open_ledger");intent.removeExtra("bill_stamp");
      return;
    }
@@ -149,7 +156,13 @@ public class Home extends Activity implements SensorEventListener {
  protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);captureIntent(intent);}
  protected void onResume(){
    super.onResume();
+   StatusNotice.sync(this);
    resumed=true;web.onResume();syncSensor();
+   if(hideKeyboardOnResume){
+     hideKeyboardOnResume=false;
+     InputMethodManager ime=getSystemService(InputMethodManager.class);
+     if(ime!=null&&web.getWindowToken()!=null)ime.hideSoftInputFromWindow(web.getWindowToken(),0);
+   }
    if(!Diagnostics.notifications)Receipts.rebind(this);
    if(suppressPromptOnResume||!Prompt.receiptVisible())web.evaluateJavascript("window.syncResume && syncResume()",null);
    long reviewId=pendingReviewId;pendingReviewId=0;
@@ -263,7 +276,10 @@ public class Home extends Activity implements SensorEventListener {
  }
  public void onRequestPermissionsResult(int code,String[] perms,int[] res){
    super.onRequestPermissionsResult(code,perms,res);
-   if(code==125)web.evaluateJavascript("window.syncResume && syncResume()",null);
+   if(code==125){
+     StatusNotice.sync(this);
+     web.evaluateJavascript("window.syncResume && syncResume()",null);
+   }
  }
  protected void onDestroy(){
    Prompt.dismissOwned(this);
@@ -366,11 +382,18 @@ public class Home extends Activity implements SensorEventListener {
        return String.valueOf(pendingLedgerStamp);
      }
    }
+   @JavascriptInterface public boolean takeQuickAdd(){
+     synchronized(Home.this){
+       boolean add=pendingQuickAdd;
+       pendingQuickAdd=false;
+       return add;
+     }
+   }
    @JavascriptInterface public String takeFreshExpenses(long start,long end,boolean clearAll){
      return book.takeFreshExpenses(start,end,clearAll);
    }
    private boolean allowedPref(String key){
-     return "fx_insert".equals(key)||"fx_card".equals(key)||"fx_haptic".equals(key)||"fx_sky".equals(key);
+     return "fx_notice".equals(key)||"fx_insert".equals(key)||"fx_card".equals(key)||"fx_haptic".equals(key)||"fx_sky".equals(key);
    }
    @JavascriptInterface public String getPref(String key,String def){
      if(!allowedPref(key))return def==null?"":def;
@@ -379,6 +402,7 @@ public class Home extends Activity implements SensorEventListener {
    @JavascriptInterface public void setPref(String key,String val){
      if(!allowedPref(key)||val==null||val.length()>16)return;
      getSharedPreferences("options",0).edit().putString(key,val).apply();
+     if("fx_notice".equals(key))StatusNotice.sync(Home.this);
      if("fx_card".equals(key))runOnUiThread(Home.this::syncSensor);
    }
    @JavascriptInterface public int totalBills(){return book.countBills();}
@@ -428,8 +452,7 @@ public class Home extends Activity implements SensorEventListener {
    @JavascriptInterface public String checkWechat(){return Receipts.checkWechat(book);}
    @JavascriptInterface public long budget(String key){
      if(key==null)return 0;
-     android.content.SharedPreferences p=getSharedPreferences("budget",0);
-     return p.getLong(key,p.getLong("default",0));
+     return book.budget(key);
    }
    @JavascriptInterface public boolean pin(long id,boolean on){return book.setPinned(id,on);}
    @JavascriptInterface public String budgetInfo(String key){
@@ -438,13 +461,17 @@ public class Home extends Activity implements SensorEventListener {
      return new org.json.JSONArray().put(p.getLong(key,def)).put(def).put(p.contains(key)).put(p.getLong(key,0)).toString();
    }
    @JavascriptInterface public void clearMonthBudget(String key){
-     if(key!=null&&key.matches("[0-9]{4}-[0-9]{2}"))getSharedPreferences("budget",0).edit().remove(key).apply();
+     if(key!=null&&key.matches("[0-9]{4}-[0-9]{2}")){
+       getSharedPreferences("budget",0).edit().remove(key).apply();
+       StatusNotice.sync(Home.this);
+     }
    }
    @JavascriptInterface public void setBudget(String key,long cents,boolean recurring){
      if(key==null||!key.matches("[0-9]{4}-[0-9]{2}")||cents<0||cents>999999999)return;
      android.content.SharedPreferences.Editor p=getSharedPreferences("budget",0).edit();
      if(recurring)p.putLong("default",cents);else p.putLong(key,cents);
      p.apply();
+     StatusNotice.sync(Home.this);
    }
    @JavascriptInterface public String suggest(String note,int hour,boolean income){
      return Smart.classify(note,hour,income);

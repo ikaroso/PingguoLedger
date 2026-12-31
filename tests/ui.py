@@ -10,7 +10,7 @@ with sync_playwright() as driver:
       revision:()=>String(window.rev||0),setSensorActive:v=>{window.sensor=v;window.sensorChanges=(window.sensorChanges||0)+1},inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['2.1.0',37,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['2.2.0',38,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length,size:Array.from(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).slice(16,24))};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
@@ -20,6 +20,11 @@ with sync_playwright() as driver:
       simulate:(c,m,v)=>JSON.stringify(m<2?[Math.round(v*100),'识别成功','交通']:[0,'金额隐藏','']),diagnostics:()=>JSON.stringify([true,true,[]]),clearDiagnostics:()=>{},enabled:()=>true,rows:(start,end)=>JSON.stringify(data.filter(x=>x[5]>=start&&x[5]<end)),
       save:(id,n,c,s,t)=>{data=data.filter(x=>x[0]!=id);data.push([id||++seq,n,c,s,'手动',t]);return true},
       remove:id=>{data=data.filter(x=>x[0]!=id);return true}}
+    if(window.name==='cold-add'){
+      let destination='-1',add=true
+      Ledger.takeOpenLedger=()=>{const v=destination;destination='';return v}
+      Ledger.takeQuickAdd=()=>{const v=add;add=false;return v}
+    }
     if(window.name==='cold-ledger'){
       const stamp=+new Date(2025,5,14,12)
       let target=String(stamp),pending=true
@@ -52,6 +57,7 @@ with sync_playwright() as driver:
         assert not page.is_visible('#sheet')
 
     page.click('.add')
+    assert page.evaluate("document.activeElement.id==='value'")
     page.fill('#value','9')
     page.fill('#note','取消测试')
     sheet=page.locator('#sheet')
@@ -125,6 +131,7 @@ with sync_playwright() as driver:
     page.tap('#keep')
     assert page.locator('.bill').count()==1
     page.click('.bill')
+    assert page.evaluate("document.activeElement.id==='value'")
     page.fill('#value','99')
     page.fill('#note','取消修改')
     cancel_outside()
@@ -175,11 +182,36 @@ with sync_playwright() as driver:
     page.click('#home')
     page.click('#settings')
     assert page.inner_text('main')==settings_page and page.is_visible('#settings.active')
-    titles=['通知识别','悬浮窗权限','后台弹出界面','开机自启动','付款成功页识别','通知提醒兜底','入账方式','付款弹窗时间','首页月卡 3D 视差','首页月卡时段天色','微震动触感反馈','新增支出粒子凝聚','模拟付款测试','识别诊断','数据备份与恢复（CSV）','识别范围','关于苹果小账本']
+    titles=['通知识别','悬浮窗权限','后台弹出界面','开机自启动','付款成功页识别','通知提醒兜底','入账方式','付款弹窗时间','首页月卡 3D 视差','首页月卡时段天色','微震动触感反馈','新增支出粒子凝聚','通知栏常驻概览','模拟付款测试','识别诊断','数据备份与恢复（CSV）','识别范围','关于苹果小账本']
     offsets=[settings_page.index(t) for t in titles]
     assert offsets==sorted(offsets)
     page.screenshot(path='out/settings-top.png')
     assert page.is_visible('#review.active')
+    assert '已开启' in page.inner_text('#toggleNoticeFx')
+    assert page.inner_text('#toggleNoticeFx small')=='在下拉通知栏静默显示本月/今日支出与预算，点击直达记一笔'
+    # Default-on without permission: grant directly or opt out independently.
+    page.evaluate("Ledger.canNotify=()=>false;Ledger.settings=t=>window.settingsTarget=t;syncResume()")
+    assert '去授权' in page.inner_text('#toggleNoticeFx')
+    page.click('#toggleNoticeFx')
+    assert page.evaluate("settingsTarget===4&&Ledger.getPref('fx_notice','1')==='1'")
+    page.evaluate("window.settingsTarget=null;syncResume()")
+    page.click('#disableNoticeFx')
+    assert page.evaluate("settingsTarget===null")
+    assert not page.is_visible('#disableNoticeFx')
+    assert page.evaluate("Ledger.getPref('fx_notice','1')")=='0'
+    page.evaluate("delete fxMem.fx_notice;go(0);go(2)")
+    assert '已关闭' in page.inner_text('#toggleNoticeFx')
+    page.click('#toggleNoticeFx')
+    assert page.evaluate("settingsTarget===4&&Ledger.getPref('fx_notice','0')==='1'")
+    assert '未授通知' in page.inner_text('#toggleNoticeFx')
+    assert '请先在系统设置中开启通知权限' in page.inner_text('#toast')
+    page.evaluate("Ledger.canNotify=()=>true;delete Ledger.settings;syncResume()")
+    assert '已开启' in page.inner_text('#toggleNoticeFx')
+    assert not page.is_visible('#disableNoticeFx')
+    page.click('#toggleNoticeFx')
+    assert '已关闭' in page.inner_text('#toggleNoticeFx')
+    page.click('#toggleNoticeFx')
+    assert '已开启' in page.inner_text('#toggleNoticeFx')
     page.click('#toggleCardFx')
     assert '已关闭' in page.inner_text('#toggleCardFx')
     assert page.evaluate("Ledger.getPref('fx_card','1')")=='0'
@@ -231,7 +263,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','2.1.0','Build 37','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','2.2.0','Build 38','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -302,7 +334,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v2.1.0' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v2.2.0' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -907,6 +939,44 @@ with sync_playwright() as driver:
     finished()
     page.evaluate("go(2);Ledger.takeOpenLedger=()=>'-1';syncResume()")
     assert page.evaluate("tab===0&&+month===+new Date(2025,5,1)&&!document.querySelector('.fxCanvas')")
+    # The 查看账本 action targets the current month without opening the editor.
+    page.evaluate("""()=>{
+      let target=String(Date.now())
+      Ledger.takeOpenLedger=()=>{const v=target;target='';return v}
+      go(2);query='abc';syncResume()
+    }""")
+    assert page.evaluate("tab===0&&isThisMonth()&&!query&&!sheet.open")
+    page.evaluate("""()=>{
+      move(-2);go(2);budgetDialog();query='abc'
+      let target='-1',add=true
+      Ledger.takeOpenLedger=()=>{const v=target;target='';return v}
+      Ledger.takeQuickAdd=()=>{const v=add;add=false;return v}
+    }""")
+    assert page.is_visible('#sheet')
+    page.evaluate('syncResume()')
+    # Notification body opens the editor on both resume and cold start.
+    def check_quick_add():
+        assert page.evaluate("tab===0&&isThisMonth()&&!query&&sheet.open&&!current")
+        assert page.evaluate("document.activeElement.id==='minus'&&!document.activeElement.matches('input,textarea')")
+        assert page.is_visible('#sheet #quickSave') and page.input_value('#value')==''
+        assert page.evaluate("$('stamp').value.startsWith(day(new Date()))")
+        page.click('#value')
+        assert page.evaluate("document.activeElement.id==='value'")
+        page.evaluate("back();syncResume()")
+        assert not page.is_visible('#sheet')
+    check_quick_add()
+    page.fill('#search','公交')
+    assert page.evaluate("document.activeElement.id==='search'")
+    page.evaluate('''()=>{
+      let add=true
+      Ledger.takeOpenLedger=()=>add?String(Date.now()):''
+      Ledger.takeQuickAdd=()=>{const v=add;add=false;return v}
+      syncResume()
+    }''')
+    check_quick_add()
+    page.evaluate("window.name='cold-add'")
+    page.reload()
+    check_quick_add()
     assert not errors, errors
     print('UI tests passed')
     browser.close()

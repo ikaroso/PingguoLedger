@@ -25,6 +25,7 @@ function prefSet(k,v){
  try{if(window.Ledger&&Ledger.setPref)Ledger.setPref(k,v)}catch(e){}
  try{localStorage.setItem(k,v)}catch(e){}
 }
+function fxNoticeOn(){return prefGet('fx_notice','1')!=='0'}
 function fxInsertOn(){return prefGet('fx_insert','1')!=='0'}
 function fxCardOn(){return prefGet('fx_card','1')!=='0'}
 function fxHapticOn(){return prefGet('fx_haptic','1')!=='0'}
@@ -34,13 +35,18 @@ function haptic(style=0){
  try{if(window.Ledger&&Ledger.haptic)Ledger.haptic(style)}catch(e){}
 }
 function toggleFx(key){
- const next=key==='fx_insert'?!fxInsertOn():key==='fx_card'?!fxCardOn():!fxHapticOn()
+ const next=prefGet(key,'1')==='0'
  prefSet(key,next?'1':'0')
  if(key==='fx_insert'&&!next)clearFresh()
  if(key==='fx_card'&&!next)resetCardFx()
  haptic(key==='fx_haptic'&&next?1:0)
  refresh()
- toast((key==='fx_insert'?'新增支出粒子凝聚':key==='fx_card'?'首页月卡 3D 视差':'微震动触感反馈')+(next?'已开启':'已关闭'))
+ if(key==='fx_notice'&&next&&Ledger.canNotify&&!Ledger.canNotify()){
+   toast('请先在系统设置中开启通知权限')
+   Ledger.settings(4)
+   return
+ }
+ toast((key==='fx_notice'?'通知栏常驻概览':key==='fx_insert'?'新增支出粒子凝聚':key==='fx_card'?'首页月卡 3D 视差':'微震动触感反馈')+(next?'已开启':'已关闭'))
 }
 const SKY_LIST=[
  ['auto','跟随时间'],
@@ -146,6 +152,7 @@ function heroScene(hourOverride){
  return {key,theme:t,svg}
 }
 function fxOptions(){
+ const notice=fxNoticeOn(),blocked=notice&&Ledger.canNotify&&!Ledger.canNotify()
  const c=fxCardOn(),h=fxHapticOn(),insert=fxInsertOn(),mode=skyMode()
  return '<section class="box groupCard">'+
    '<button class="settingRow" id="toggleCardFx" onclick="toggleFx(\'fx_card\')"><i class="ic sm" style="--ic-bg:#135e4d22;--ic-fg:#135e4d">'+icon('星光')+'</i><span class="settingText"><h3>首页月卡 3D 视差</h3><small>倾斜手机时山峦太阳呈景深视差</small></span><span class="pill '+(c?'ok':'neutral')+'">'+(c?'已开启':'已关闭')+'</span></button>'+
@@ -153,6 +160,11 @@ function fxOptions(){
    '<div class="skyChips">'+SKY_LIST.map(([k,n])=>'<button class="skyChip'+(mode===k?' active':'')+'" data-sky-opt="'+k+'" onclick="setSkyMode(\''+k+'\')">'+n+'</button>').join('')+'</div></div>'+
    '<button class="settingRow" id="toggleHaptic" onclick="toggleFx(\'fx_haptic\')"><i class="ic sm" style="--ic-bg:#8b6fc722;--ic-fg:#8b6fc7">'+icon('触感')+'</i><span class="settingText"><h3>微震动触感反馈</h3><small>切换页面、保存账单与交互操作时轻微触感</small></span><span class="pill '+(h?'ok':'neutral')+'">'+(h?'已开启':'已关闭')+'</span></button>'+
    '<button class="settingRow" id="toggleInsertFx" onclick="toggleFx(\'fx_insert\')"><i class="ic sm" style="--ic-bg:#159c7722;--ic-fg:#159c77">'+icon('星光')+'</i><span class="settingText"><h3>新增支出粒子凝聚</h3><small>新支出入账或进入账本时以粒子凝聚动效插入</small></span><span class="pill '+(insert?'ok':'neutral')+'">'+(insert?'已开启':'已关闭')+'</span></button>'+
+   '<div class="noticeOptions"><button class="settingRow" id="toggleNoticeFx" onclick="'+(blocked?'Ledger.settings(4)':"toggleFx('fx_notice')")+'">'+
+   '<i class="ic sm" style="--ic-bg:#135e4d22;--ic-fg:#135e4d">'+icon('待确认')+'</i><span class="settingText"><h3>通知栏常驻概览</h3><small>'+
+   (blocked?'未授通知权限，点此允许发送通知':'在下拉通知栏静默显示本月/今日支出与预算，点击直达记一笔')+'</small></span>'+
+   '<span class="pill '+(blocked?'warn':notice?'ok':'neutral')+'">'+(blocked?'去授权':notice?'已开启':'已关闭')+'</span></button>'+
+   (blocked?'<button id="disableNoticeFx" aria-label="关闭通知栏常驻概览" onclick="toggleFx(\'fx_notice\')">关闭</button>':'')+'</div>'+
    '</section>'
 }
 

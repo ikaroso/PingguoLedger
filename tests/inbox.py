@@ -146,4 +146,17 @@ assert not db.execute("SELECT 1 FROM bills WHERE source='导入'").fetchone()
 db.executemany("INSERT INTO bills(note,stamp,cents) VALUES(?,?,-100)",[("旧",101),("未来",103)])
 assert db.execute(sql(book,"SELECT note,category,cents,stamp"),("102",)).fetchall()==[("旧",None,-100,101)]
 assert db.execute(sql(book,"SELECT COALESCE(MIN(stamp)"),("102",)).fetchone()==(103,)
+# Run the actual monthly aggregate with half-open month and day boundaries.
+summary=sql(re.sub(r'"\s*\+\s*"','',book),'SELECT COALESCE(SUM(CASE')
+db.execute(sql(book,'CREATE INDEX bytime'))
+args=('12000','13000','10000','20000')
+db.execute('DELETE FROM bills')
+assert db.execute(summary,args).fetchone()==(0,0,0,0)
+db.executemany('INSERT INTO bills(stamp,cents) VALUES(?,?)',[
+    (9999,-80),(10000,-1),(11999,-2),(12000,-4),(12500,300),(12999,-8),
+    (13000,-16),(19999,-32),(19999,0),(20000,-64)])
+assert db.execute(summary,args).fetchone()==(63,300,8,12)
+plan=db.execute('EXPLAIN QUERY PLAN '+summary,args).fetchone()[3]
+assert 'bytime' in plan,plan
+print('Notice aggregate passed:',plan)
 print('SQLite v1/v2/v3/v4 to v5 migration, matching, zero isolation, cleanup and rollback passed')

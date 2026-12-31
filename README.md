@@ -1,8 +1,14 @@
-# 苹果小账本 2.1.0（versionCode 37）
+# 苹果小账本 2.2.0（versionCode 38）
 
 ![漫画大手和金币](assets/coin.webp)
 
 Android 8.0 及以上的离线人民币账本。首页按月显示支出、收入、结余和每日流水，月度卡片山峦画卷按本机时间在「凌晨 / 早上 / 中午 / 下午 / 傍晚 / 晚上」6 个时段自动切换天色，并支持重力 3D 视差与微震动触感（均可在设置中切换或开关）；统计页内置「分类总览（环形图 + 每日支出走势）」「全年洞察（全年消费热力图 + 零消费连胜 + 24小时消费星环）」「实验统计（预算燃尽预测、近6月趋势与环比、桑基资金流向图、大额Top 5与拿铁因子、餐饮子分类/星期/渠道/刚需弹性画像、常去商户备注聚合榜、固定开支雷达与异常体检、离线可脱敏 PNG 总结海报）」三视图，并支持备注本地聚合、输入候选与历史分类习惯学习，支持浅色与跟随系统深色模式。点「记一笔」新增，短按流水修改，长按约 0.55 秒可置顶、取消置顶或二次确认删除。
+
+## 通知栏常驻概览
+
+在「设置 → 外观与触感」中可随时关闭或开启，默认开启，需要允许应用发送通知。未授权时，点「去授权」申请权限，也可直接点旁边的「关闭」停用概览。下拉通知栏可查看本月和今日支出、预算进度、剩余或超支金额及待确认笔数。未设预算时显示本月结余和笔数。展开可查看更多明细。点通知正文直达「记一笔」，键盘保持收起，方便先选分类。点金额或备注即可输入。在应用内点「＋ 记一笔」或编辑账单时，仍会自动聚焦金额框。点通知上的「查看账本」可直接浏览本月流水。
+
+概览使用独立的静默通知通道。锁屏公开版仅显示「苹果小账本 · 轻点快速进入记账」，请在系统锁屏通知设置中启用隐藏敏感内容。账单、预算和待确认记录变化时更新，通知监听连接期间也会响应日期和时区变化。返回应用时刷新并恢复被划掉的概览。无需前台服务、轮询或定时任务。
 
 ## 首页与预算
 
@@ -109,7 +115,7 @@ Android 8.0 及以上的离线人民币账本。首页按月显示支出、收�
 ```powershell
 ./build.ps1
 adb install -r Pingguo.apk
-javac --release 8 -encoding UTF-8 -d tests src/Rule.java src/Smart.java src/Csv.java src/Memo.java src/FreshExpenses.java tests/Check.java
+javac --release 8 -encoding UTF-8 -d tests src/Rule.java src/Smart.java src/Csv.java src/Memo.java src/FreshExpenses.java src/NoticeSummary.java tests/Check.java
 java -cp tests cn.pingguo.ledger.Check
 python tests/inbox.py
 python tests/ui.py

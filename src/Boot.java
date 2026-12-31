@@ -16,5 +16,6 @@ public class Boot extends BroadcastReceiver {
    try{
      if(Book.of(app).countPending()>0)Prompt.resumeQueue();
    }catch(Exception ignored){}
+   StatusNotice.sync(app,goAsync());
  }
 }

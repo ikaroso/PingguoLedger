@@ -1,17 +1,25 @@
 package cn.pingguo.ledger;
 import android.app.Notification;
+import android.content.Intent;
 import android.service.notification.*;
 import android.os.Bundle;
 public class Receipts extends NotificationListenerService {
  private static volatile Receipts listener;
  private boolean registered;
  private final android.content.BroadcastReceiver unlock=new android.content.BroadcastReceiver(){
-   public void onReceive(android.content.Context c,android.content.Intent i){Prompt.resumeQueue();}
+   public void onReceive(android.content.Context c,Intent i){
+     String action=i.getAction();
+     if(Intent.ACTION_USER_PRESENT.equals(action))Prompt.resumeQueue();
+     else if(Intent.ACTION_DATE_CHANGED.equals(action)||Intent.ACTION_TIMEZONE_CHANGED.equals(action))StatusNotice.sync(c);
+   }
  };
  public void onListenerConnected(){
    Prompt.init(this);listener=this;Diagnostics.notifications=true;
+   StatusNotice.sync(this);
    if(!registered){
-     android.content.IntentFilter filter=new android.content.IntentFilter(android.content.Intent.ACTION_USER_PRESENT);
+     android.content.IntentFilter filter=new android.content.IntentFilter(Intent.ACTION_USER_PRESENT);
+     filter.addAction(Intent.ACTION_DATE_CHANGED);
+     filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
      if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(unlock,filter,RECEIVER_NOT_EXPORTED);
      else registerReceiver(unlock,filter);
      registered=true;

@@ -89,16 +89,23 @@ function updateStatus(){
  if(waiting)$('home').innerHTML+='<span class="pendingBadge" aria-label="'+waiting+' 笔待确认">'+(waiting>99?'99+':waiting)+'</span>'
  return {a,b,waiting,rev,state:[a,b,review,day(new Date()),new Date().getTimezoneOffset(),currentSkyKey()].join('|')}
 }
+function blurActiveInput(){
+ const active=document.activeElement
+ if(active&&active.matches('input,textarea'))active.blur()
+}
 function openRequestedLedger(){
  const stamp=Ledger.takeOpenLedger?Ledger.takeOpenLedger():''
- if(stamp==='')return false
+ const quick=Ledger.takeQuickAdd&&Ledger.takeQuickAdd()
+ if(!quick&&stamp==='')return false
  resumePending=false
+ if(quick)blurActiveInput()
  if(sheet.open)sheet.close()
- if(+stamp>=0){
-   const date=new Date(+stamp)
+ if(quick||+stamp>=0){
+   const date=quick?new Date():new Date(+stamp)
    month=new Date(date.getFullYear(),date.getMonth(),1)
  }
  go(0)
+ if(quick)edit(null,false)
  return true
 }
 function syncResume(){
@@ -186,7 +193,8 @@ function renderPage({a,b,waiting}){
  if(tab===1&&statsView===2)mountPoster()
 }
 let origStamp,origInput,origNote,current,sign,category,locked,autoAmount,memoCandidates=[]
-function edit(id){
+function edit(id,autoFocus=true){
+ if(!autoFocus)blurActiveInput()
  if(id&&renderedRev!==revision())refresh()
  current=id?(rows.find(r=>r[0]===id)||(tab===1&&statsView===2&&labCache.byId&&labCache.byId.get(id))||
    (tab===1&&statsView===1&&yearCache.allRows.find(r=>r[0]===id))):null
@@ -202,7 +210,8 @@ function edit(id){
  $('note').oninput=()=>infer(true)
  $('stamp').oninput=()=>infer(false)
  choose(current?(current[1]>0?1:-1):-1,current&&current[2])
- $('sheet').showModal();$('value').focus()
+ $('sheet').showModal()
+ if(autoFocus)$('value').focus()
 }
 function quickNote(){
  const raw=$('note').value.trim()
