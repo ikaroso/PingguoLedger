@@ -154,14 +154,17 @@ public class Home extends Activity implements SensorEventListener {
    }catch(Exception ignored){}
  }
  protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);captureIntent(intent);}
+ private void hideSoftKeyboard(){
+   InputMethodManager ime=getSystemService(InputMethodManager.class);
+   if(ime!=null&&web.getWindowToken()!=null)ime.hideSoftInputFromWindow(web.getWindowToken(),0);
+ }
  protected void onResume(){
    super.onResume();
    StatusNotice.sync(this);
    resumed=true;web.onResume();syncSensor();
    if(hideKeyboardOnResume){
      hideKeyboardOnResume=false;
-     InputMethodManager ime=getSystemService(InputMethodManager.class);
-     if(ime!=null&&web.getWindowToken()!=null)ime.hideSoftInputFromWindow(web.getWindowToken(),0);
+     hideSoftKeyboard();
    }
    if(!Diagnostics.notifications)Receipts.rebind(this);
    if(suppressPromptOnResume||!Prompt.receiptVisible())web.evaluateJavascript("window.syncResume && syncResume()",null);
@@ -318,6 +321,7 @@ public class Home extends Activity implements SensorEventListener {
    }finally{if(file!=null)file.delete();}
  }
  public class Bridge {
+   @JavascriptInterface public void hideKeyboard(){runOnUiThread(Home.this::hideSoftKeyboard);}
    @JavascriptInterface public void importCsv(){runOnUiThread(()->{
      Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
        .putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(Intent.EXTRA_MIME_TYPES,new String[]{

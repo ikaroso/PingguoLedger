@@ -6,10 +6,73 @@ function budgetCard(out){
  const percent=max&&out>max*9.99?'999%+':Math.floor(max?out*100/max:0)+'%'
  const state=!max?'设置每月限额':out>max?'已超出 ¥ '+fmtMoney(out-max):out===max?'已达到限额':'还可用 ¥ '+fmtMoney(max-out)
  const y=100-level*100
- const wave='<svg viewBox="0 0 100 100" aria-hidden="true"><g transform="translate(0 '+y+')"><path fill="'+color+'" opacity=".42" d="M-100 0 q25 -12 50 0t50 0t50 0t50 0t50 0t50 0v110h-300Z"/><path class="wave" fill="'+color+'" opacity=".72" d="M-100 3 q25 11 50 0t50 0t50 0t50 0t50 0t50 0v110h-300Z"/></g></svg>'
- return '<button class="gauge box" onclick="budgetDialog()"><div class="tank" style="border-color:'+color+'">'+wave+'<b>'+(max?percent:'＋')+'</b></div><div class="gaugeText"><small>'+(max?monthLabel()+'限额 ¥ '+fmtMoney(max):'每月预算')+'</small><h3 class="'+(max&&out>=max?'state-over':max&&out*5>=max*4?'state-warn':'state-ok')+'">'+state+'</h3></div>'+chev('右')+'</button>'
+ const wave='<svg viewBox="0 0 100 100" aria-hidden="true"><g transform="translate(0 '+y+')"><path class="waveBack" fill="'+color+'" opacity=".42" d="M-100 0 q25 -12 50 0t50 0t50 0t50 0t50 0t50 0v110h-300Z"/><path class="wave waveFront" fill="'+color+'" opacity=".72" d="M-100 3 q25 11 50 0t50 0t50 0t50 0t50 0t50 0v110h-300Z"/></g></svg>'
+ const label=max?percent:'＋'
+ return '<div class="gauge box">'+
+   '<button type="button" class="tank" aria-label="限额球水位彩蛋" style="border-color:'+color+'" data-level="'+level+'" data-y="'+y+'" data-color="'+color+'" data-label="'+label+'" data-max="'+max+'" onclick="playTankEaster(this)">'+wave+'<b>'+label+'</b></button>'+
+   '<button type="button" class="gaugeBody" onclick="budgetDialog()"><div class="gaugeText"><small>'+(max?monthLabel()+'限额 ¥ '+fmtMoney(max):'每月预算')+'</small><h3 class="'+(max&&out>=max?'state-over':max&&out*5>=max*4?'state-warn':'state-ok')+'">'+state+'</h3></div>'+chev('右')+'</button></div>'
+}
+let tankAnim=null
+const tankObserver=new MutationObserver(()=>{
+ if(tankAnim&&!tankAnim.tank.isConnected)stopTankEaster()
+})
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopTankEaster()})
+function stopTankEaster(restore=true){
+ if(!tankAnim)return
+ const {tank,frame,group,back,front,paint}=tankAnim
+ tankAnim=null
+ cancelAnimationFrame(frame)
+ tankObserver.disconnect()
+ tank.classList.remove('animating')
+ back.removeAttribute('transform')
+ front.removeAttribute('transform')
+ if(restore){
+   const {y,color,label}=tank.dataset
+   group.setAttribute('transform','translate(0 '+y+')')
+   paint(color,label)
+ }
+}
+function playTankEaster(tank){
+ haptic(0)
+ stopTankEaster()
+ if(reducedMotion()||document.hidden||!tank.isConnected)return
+ const FULL_Y=-8,EMPTY_Y=108
+ const level=+tank.dataset.level,targetY=+tank.dataset.y
+ const rise=580-260*level,drain=580,settle=260+380*level,total=rise+drain+settle
+ const group=tank.querySelector('g'),back=tank.querySelector('.waveBack'),front=tank.querySelector('.waveFront')
+ const number=tank.querySelector('b'),start=performance.now()
+ let {color,label}=tank.dataset
+ function paint(nextColor,nextLabel){
+   if(color!==nextColor){
+     color=nextColor
+     tank.style.borderColor=color
+     back.setAttribute('fill',color)
+     front.setAttribute('fill',color)
+   }
+   if(label!==nextLabel)number.textContent=label=nextLabel
+ }
+ const sine=t=>(1-Math.cos(Math.PI*t))/2
+ function tick(now){
+   const t=Math.max(0,now-start)
+   if(t>=total||!tank.isConnected||document.hidden||reducedMotion()){stopTankEaster();return}
+   const y=t<rise?targetY+(FULL_Y-targetY)*sine(t/rise):
+     t<rise+drain?FULL_Y+(EMPTY_Y-FULL_Y)*sine((t-rise)/drain):
+     targetY+(EMPTY_Y-targetY)*Math.pow((total-t)/settle,3)
+   const phase=Math.PI*t/total,x=35*Math.sin(phase)*Math.sin(phase*5)
+   group.setAttribute('transform','translate(0 '+y+')')
+   back.setAttribute('transform','translate('+x+' 0)')
+   front.setAttribute('transform','translate('+(-x)+' 0)')
+   const fill=Math.max(0,Math.min(1,(100-y)/100))
+   paint(fill>=1?'#ed7155':fill>=.8?'#e8a63b':'#48b6a0',Math.round(fill*100)+'%')
+   tankAnim.frame=requestAnimationFrame(tick)
+ }
+ // Keep the initial waveIn from restarting after cleanup.
+ tank.classList.add('animating','played')
+ tankObserver.observe(document,{childList:true,subtree:true})
+ tankAnim={tank,group,back,front,paint,frame:requestAnimationFrame(tick)}
 }
 function budgetDialog(){
+ stopTankEaster()
  const key=day(month).slice(0,7),max=Ledger.budget(key)
  $('form').innerHTML='<div class="row"><h3>设置支出限额</h3><button onclick="back()">取消</button></div>'+
    '<div class="amount">¥<input id="cap" inputmode="decimal" maxlength="10" placeholder="输入限额"></div>'+
@@ -177,7 +240,7 @@ function statsPanel(cats,counts,out,rows){
  }).join('')
  return expenseDonut(sorted,out,'支出合计')+dailyTrend(rows)+'<div '+statAttrs('bars')+'>'+bars+'</div>'
 }
-const APP_FALLBACK=['2.3.0',39,'cn.pingguo.ledger']
+const APP_FALLBACK=['2.3.1',40,'cn.pingguo.ledger']
 const APP_AUTHOR='Yukai Ping',APP_EMAIL='pingyukai@foxmail.com'
 let copyTimer
 function appMeta(){

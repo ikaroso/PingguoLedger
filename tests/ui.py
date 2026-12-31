@@ -10,7 +10,7 @@ with sync_playwright() as driver:
       revision:()=>String(window.rev||0),setSensorActive:v=>{window.sensor=v;window.sensorChanges=(window.sensorChanges||0)+1},inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['2.3.0',39,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['2.3.1',40,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length,size:Array.from(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).slice(16,24))};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
@@ -77,6 +77,35 @@ with sync_playwright() as driver:
     page.mouse.up()
     cancel_outside()
     assert page.evaluate('Ledger.totalBills()')==0
+    tank_state="""t=>[t.querySelector('g').getAttribute('transform'),t.style.borderColor,
+      t.querySelector('b').textContent,...Array.from(t.querySelectorAll('path'),p=>p.getAttribute('fill'))]"""
+    def check_tank(label,replay=False):
+        initial=page.eval_on_selector('.tank',tank_state)
+        assert initial[2]==label
+        page.click('.tank')
+        assert not page.is_visible('#sheet')
+        if replay:
+            page.wait_for_function("()=>document.querySelector('.tank b').textContent==='100%'")
+            for _ in range(3):
+                assert page.evaluate("""()=>{const old=tankAnim,t=old.tank;t.click()
+                  return tankAnim!==old && t.querySelector('b').textContent===t.dataset.label &&
+                    t.querySelector('g').getAttribute('transform')==='translate(0 '+t.dataset.y+')'}""")
+        for full in (True,False):
+            page.wait_for_function("""full=>{
+              const t=document.querySelector('.tank.animating')
+              if(!tankAnim||!t)return false
+              const y=t.querySelector('g').transform.baseVal[0].matrix.f
+              const red=full?'#ed7155':'#48b6a0'
+              return (full?y<=-7:y>=107) && t.querySelector('b').textContent===(full?'100%':'0%') &&
+                t.style.borderColor===(full?'rgb(237, 113, 85)':'rgb(72, 182, 160)') &&
+                [...t.querySelectorAll('path')].every(p=>p.getAttribute('fill')===red)
+            }""",arg=full)
+        page.wait_for_selector(".tank.animating",state="detached")
+        assert page.evaluate("tankAnim===null")
+        assert not page.locator('.tank.animating,.tank path[transform],#sheet[open]').count()
+        assert page.eval_on_selector('.tank',tank_state)==initial
+
+    check_tank('＋')
     page.click('.gauge')
     page.fill('#cap','16')
     page.get_by_text('保存限额').click()
@@ -93,10 +122,49 @@ with sync_playwright() as driver:
     assert '−¥12.80 · <b>地铁</b>' in page.inner_text('#toast')
     assert '80%' in page.inner_text('.tank')
     page.screenshot(path='out/gauge.png')
-    page.click('.gauge')
+    check_tank('80%',replay=True)
+    initial=page.eval_on_selector('.tank',tank_state)
+    page.emulate_media(reduced_motion='reduce')
+    haptics=page.evaluate('window.haptics||0')
+    page.click('.tank')
+    assert page.evaluate('tankAnim===null && window.haptics')==haptics+1
+    assert page.eval_on_selector('.tank',tank_state)==initial
+    page.emulate_media(reduced_motion='no-preference')
+    for action in ('refresh()', 'move(-1)', """
+        Object.defineProperty(document,'hidden',{configurable:true,value:true})
+        document.dispatchEvent(new Event('visibilitychange'))
+        delete document.hidden
+    """, 'tankAnim.tank.remove();await Promise.resolve()'):
+        assert page.evaluate("""async()=>{document.querySelector('.tank').click()
+          if(!tankAnim)return false
+          const t=tankAnim.tank
+          """+action+"""
+          return tankAnim===null&&!t.classList.contains('animating')&&!t.querySelector('path[transform]')
+        }""")
+        page.evaluate("jumpToday()")
+    page.click('.tank')
+    assert page.evaluate('!!tankAnim')
+    page.click('.gaugeBody')
+    assert page.is_visible('#cap') and page.evaluate('tankAnim===null')
+    assert page.eval_on_selector('.tank',tank_state)==initial
     page.fill('#cap','10')
     page.get_by_text('保存限额').click()
     assert '已超出 ¥ 2.80' in page.inner_text('.gauge')
+    check_tank('128%')
+    page.evaluate("Ledger.setBudget('',100);refresh()")
+    check_tank('999%+')
+    page.set_viewport_size(dict(width=320,height=700))
+    for scheme in ('dark','light'):
+        page.emulate_media(color_scheme=scheme)
+        page.wait_for_function("dark=>document.documentElement.classList.contains('dark')===dark",arg=scheme=='dark')
+        assert page.eval_on_selector('.gauge',"""g=>{
+          const [a,b]=[...g.children].map(e=>e.getBoundingClientRect())
+          return g.scrollWidth<=g.clientWidth && a.width===60 && a.height===60 &&
+            a.right===b.left && Math.abs(a.top+30-b.top-b.height/2)<1 &&
+            b.right<=g.getBoundingClientRect().right && g.getBoundingClientRect().right<=innerWidth
+        }""")
+    page.set_viewport_size(dict(width=390,height=844))
+    page.evaluate("Ledger.setBudget('',1000);refresh()")
     assert '<b>地铁</b>' in page.inner_text('.bill')
     page.click('#stats')
     assert '100.0%' in page.inner_text('main') and '1笔' in page.inner_text('main')
@@ -214,19 +282,68 @@ with sync_playwright() as driver:
     assert not page.locator('.billDel:visible').count()
     swipe(101,-25)
     assert not page.locator('.swiped').count()
-    swipe(101)
-    assert page.is_visible('.swiped[data-id="101"] .billDel')
+    def arm(i,click=False):
+        swipe(i)
+        button=page.locator(f'.swiped[data-id="{i}"] .billDel')
+        assert button.inner_text()=='删除' and button.bounding_box()['width']==84
+        count=page.locator('.bill').count()
+        if click: button.click()
+        else: button.tap()
+        page.wait_for_timeout(230)
+        assert page.locator('.bill').count()==count
+        assert page.inner_text('.swiped.armed .billDel')=='确认删除'
+        assert button.evaluate("""b=>{
+          const style=getComputedStyle(b),box=b.getBoundingClientRect()
+          const row=b.parentElement.querySelector('.bill').getBoundingClientRect()
+          return box.width===104 && style.whiteSpace==='nowrap' && b.scrollWidth<=b.clientWidth &&
+            box.right<=innerWidth && Math.abs(row.right-box.left)<1 && row.right>=180 &&
+            style.backgroundColor===(b.closest('.dark')?'rgb(201, 49, 43)':'rgb(165, 28, 28)')
+        }""")
+    def disarmed():
+        assert not page.locator('.billWrap.armed').count()
+        assert all(t=='删除' for t in page.locator('.billDel').all_text_contents())
+    page.set_viewport_size(dict(width=320,height=844))
+    for scheme in ('dark','light'):
+        page.emulate_media(color_scheme=scheme)
+        page.evaluate('syncTheme()')
+        arm(101)
+        assert page.evaluate('Ledger.totalBills()')==4
+        page.tap('.swiped .bill')
+        assert not sheet.is_visible() and not page.locator('.swiped').count()
+        disarmed()
+    page.set_viewport_size(dict(width=390,height=844))
+    arm(101)
     swipe(102)
+    disarmed()
     assert page.locator('.swiped').count()==1 and page.is_visible('.swiped[data-id="102"] .billDel')
     swipe(102,65)
     assert not page.locator('.swiped').count()
-    swipe(101)
-    page.tap('.swiped .bill')
-    assert not sheet.is_visible() and not page.locator('.swiped').count()
-    swipe(101)
+    arm(101,click=True)
+    swipe(101,30)
+    disarmed()
+    assert page.is_visible('.swiped .billDel')
+    page.tap('.swiped .billDel')
+    page.wait_for_timeout(230)
+    swipe(101,85)
+    disarmed()
+    assert not page.locator('.swiped').count()
+    arm(101)
     page.tap('#count')
+    disarmed()
     assert not sheet.is_visible() and not page.locator('.swiped').count()
     swipe(101)
+    # Non-cancelable touchend must leave the single click to the browser.
+    page.eval_on_selector('.swiped .billDel',"""b=>{
+      const r=b.getBoundingClientRect()
+      const t=new Touch({identifier:7,target:b,clientX:r.x+30,clientY:r.y+30})
+      b.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[t]}))
+      b.dispatchEvent(new TouchEvent('touchend',{bubbles:true,changedTouches:[t]}))
+    }""")
+    disarmed()
+    page.tap('.swiped .billDel')
+    assert page.inner_text('.swiped.armed .billDel')=='确认删除'
+    assert page.text_content('.heroToday b')=='¥12.34' and page.evaluate('Ledger.totalBills()')==4
+    page.wait_for_timeout(230)
     page.tap('.swiped .billDel')
     assert page.inner_text('#toast')=='已删除' and page.text_content('.heroToday b')=='¥0.00'
     assert page.text_content('.total')=='¥1.00' and page.evaluate('Ledger.totalBills()')==3
@@ -265,7 +382,7 @@ with sync_playwright() as driver:
     page.screenshot(path='out/settings-top.png')
     assert page.is_visible('#review.active')
     assert '已开启' in page.inner_text('#toggleNoticeFx')
-    assert page.inner_text('#toggleNoticeFx small')=='在下拉通知栏静默显示本月/今日支出与预算，点击直达记一笔'
+    assert page.inner_text('#toggleNoticeFx small')=='在下拉通知栏置顶静默显示本月/今日支出与预算，点击直达记一笔'
     # Default-on without permission: grant directly or opt out independently.
     page.evaluate("Ledger.canNotify=()=>false;Ledger.settings=t=>window.settingsTarget=t;syncResume()")
     assert '去授权' in page.inner_text('#toggleNoticeFx')
@@ -340,7 +457,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','2.3.0','Build 39','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','2.3.1','Build 40','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -411,7 +528,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v2.3.0' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v2.3.1' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -834,9 +951,15 @@ with sync_playwright() as driver:
     actions(2)
     page.click('#pin')
     assert page.evaluate("Array.from(document.querySelectorAll('.pinned .bill'),b=>b.dataset.id)")==['2','1']
-    swipe(2)
-    assert page.is_visible('.pinned .swiped .billDel')
-    page.tap('#count')
+    page.evaluate("""()=>{window.originalRemove=Ledger.remove;window.removed=[]
+      Ledger.remove=id=>{removed.push(id);sampleRows=sampleRows.filter(r=>r[0]!==id);return true}
+      window.pinnedRows=sampleRows
+    }""")
+    arm(2,click=True)
+    assert page.evaluate('!removed.length')
+    page.click('.pinned .swiped.armed .billDel')
+    assert page.evaluate('removed.join()==="2"') and not page.locator('.bill[data-id="2"]').count()
+    page.evaluate('sampleRows=pinnedRows;Ledger.remove=originalRemove;refresh()')
     assert '另有置顶 · 支出 0.29' in page.inner_text('.day') and page.locator('.bill').count()==3
     page.fill('#search','苹果')
     page.wait_for_timeout(180)
@@ -1080,6 +1203,101 @@ with sync_playwright() as driver:
     page.emulate_media(reduced_motion='no-preference')
     page.evaluate("fresh=[1];query='公交';renderRows()")
     assert page.evaluate("!fresh.length&&!document.querySelector('.fxCanvas')")
+    # Use real viewport changes so layout, scroll clamping and visualViewport agree.
+    page.evaluate("""()=>{
+      fxRows=[]
+      window.starts=[]
+      const startFx=startInsertFx,saveBill=Ledger.save
+      startInsertFx=(ids,retry=false)=>{
+        starts.push([innerHeight,retry,performance.now()])
+        startFx(ids,retry)
+      }
+      Ledger.save=(...args)=>{
+        const ok=saveBill(...args)
+        fresh=[fxRows[0][0]]
+        return ok
+      }
+      Ledger.hideKeyboard=()=>{
+        window.hideAt=performance.now()
+        window.blurred=!document.activeElement.matches('input,textarea')
+      }
+      go(0)
+    }""")
+    def viewport(height,width=390):
+        page.set_viewport_size(dict(width=width,height=height))
+        page.wait_for_function('([w,h])=>innerWidth===w&&innerHeight===h&&fullViewportW===w',arg=[width,height])
+    def quick_save(height):
+        viewport(height)
+        page.click('.add')
+        page.fill('#value','12')
+        page.evaluate('syncResume();starts=[];takeCalls=[];window.hideAt=0')
+        page.click('#quickSave')
+        assert page.evaluate('hideAt>0&&blurred&&!resumePending&&!sheet.open')
+    def deferred():
+        assert page.evaluate('insertDeferred&&viewportWait!==null&&!starts.length&&!takeCalls.length&&fresh.length===1&&!document.querySelector(".fxCanvas")')
+    def complete_insert():
+        page.wait_for_function("()=>document.querySelector('.fxCanvas')!==null")
+        running(1)
+        assert page.evaluate("""()=>{
+          const r=surface.getBoundingClientRect()
+          window.canvasBox=[r.left,r.top,r.right,r.bottom]
+          return !viewportWait&&!insertDeferred&&!fresh.length&&takeCalls.length===1&&
+            +animated[0].dataset.id===fxRows[0][0]&&r.top>=0&&r.bottom<=innerHeight+1
+        }""")
+        finished()
+        assert page.evaluate("""()=>{
+          const r=animated[0].getBoundingClientRect(),[l,t,right,b]=canvasBox
+          return r.left>=l-1&&r.right<=right+1&&r.top>=t-1&&r.bottom<=b+1&&
+            !insertRetry&&!cancelInsert&&!$('results').style.paddingBottom
+        }""")
+    quick_save(480)
+    deferred()
+    viewport(640)
+    page.wait_for_timeout(40)
+    deferred()
+    viewport(844)
+    page.evaluate("window.lastResize=performance.now();visualViewport.dispatchEvent(new Event('resize'))")
+    deferred()
+    complete_insert()
+    assert page.evaluate('starts.length===1&&starts[0][0]===844&&starts[0][2]-lastResize>=85')
+    quick_save(800)
+    running(1)
+    page.wait_for_timeout(60)
+    viewport(824)
+    page.wait_for_timeout(20)
+    viewport(844)
+    page.wait_for_function('()=>starts.length===2')
+    assert page.evaluate('!surface.isConnected&&!surface.width&&starts[1][0]===844&&starts[1][1]')
+    complete_insert()
+    assert page.evaluate('starts.length===2')
+    for height,width in [(844,360),(480,390)]:
+        quick_save(844)
+        running(1)
+        viewport(height,width)
+        page.wait_for_timeout(60)
+        cleaned()
+        assert page.evaluate('starts.length===1&&!insertRetry')
+    viewport(844)
+    quick_save(480)
+    deferred()
+    complete_insert()
+    assert page.evaluate('fullViewportH===480&&starts.length===1&&starts[0][2]-hideAt>=440&&starts[0][2]-hideAt<650')
+    viewport(844)
+    page.wait_for_function('()=>fullViewportH===844')
+    quick_save(480)
+    deferred()
+    page.evaluate("""()=>{
+      Object.defineProperty(document,'hidden',{value:true,configurable:true})
+      document.dispatchEvent(new Event('visibilitychange'))
+    }""")
+    page.wait_for_timeout(500)
+    assert page.evaluate('!viewportWait&&!starts.length&&!takeCalls.length&&fullViewportH===844')
+    page.evaluate("delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))")
+    deferred()
+    page.evaluate("toggleFx('fx_insert')")
+    page.wait_for_timeout(500)
+    assert page.evaluate('!viewportWait&&!insertDeferred&&!starts.length&&!fresh.length&&fullViewportH===844')
+    viewport(844)
     # Cold start consumes the destination before the initial month query.
     page.emulate_media(reduced_motion='no-preference')
     page.evaluate("window.name='cold-ledger'")

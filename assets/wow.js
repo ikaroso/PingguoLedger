@@ -162,7 +162,7 @@ function fxOptions(){
    '<button class="settingRow" id="toggleInsertFx" onclick="toggleFx(\'fx_insert\')"><i class="ic sm" style="--ic-bg:#159c7722;--ic-fg:#159c77">'+icon('星光')+'</i><span class="settingText"><h3>新增支出粒子凝聚</h3><small>新支出入账或进入账本时以粒子凝聚动效插入</small></span><span class="pill '+(insert?'ok':'neutral')+'">'+(insert?'已开启':'已关闭')+'</span></button>'+
    '<div class="noticeOptions"><button class="settingRow" id="toggleNoticeFx" onclick="'+(blocked?'Ledger.settings(4)':"toggleFx('fx_notice')")+'">'+
    '<i class="ic sm" style="--ic-bg:#135e4d22;--ic-fg:#135e4d">'+icon('待确认')+'</i><span class="settingText"><h3>通知栏常驻概览</h3><small>'+
-   (blocked?'未授通知权限，点此允许发送通知':'在下拉通知栏静默显示本月/今日支出与预算，点击直达记一笔')+'</small></span>'+
+   (blocked?'未授通知权限，点此允许发送通知':'在下拉通知栏置顶静默显示本月/今日支出与预算，点击直达记一笔')+'</small></span>'+
    '<span class="pill '+(blocked?'warn':notice?'ok':'neutral')+'">'+(blocked?'去授权':notice?'已开启':'已关闭')+'</span></button>'+
    (blocked?'<button id="disableNoticeFx" aria-label="关闭通知栏常驻概览" onclick="toggleFx(\'fx_notice\')">关闭</button>':'')+'</div>'+
    '</section>'
@@ -170,14 +170,59 @@ function fxOptions(){
 
 // Expense insertion. No observers or frame callbacks survive the effect.
 const fxSheet=document.getElementById('sheet')
-let cancelInsert=null,insertDeferred=false,beforeExpense=null
-function resumeInsert(){
- if(insertDeferred&&!document.hidden&&!fxSheet.open&&tab===0)renderRows()
+let cancelInsert=null,insertRetry=null,insertDeferred=false,beforeExpense=null
+let fullViewportW=innerWidth,fullViewportH=innerHeight
+window.addEventListener('resize',()=>{
+ if(Math.abs(innerWidth-fullViewportW)>2){
+   fullViewportW=innerWidth;fullViewportH=innerHeight
+ }else fullViewportH=Math.max(fullViewportH,innerHeight)
+})
+function keyboardOpen(){
+ return innerHeight<fullViewportH-80||
+   !!(window.visualViewport&&visualViewport.height<Math.max(innerHeight,fullViewportH)-80)
 }
-document.addEventListener('visibilitychange',resumeInsert)
+let viewportWait=null,viewportTimedOut=false
+function stopViewportWait(){
+ if(viewportWait)viewportWait()
+ viewportWait=null
+}
+function scheduleViewportResume(){
+ if(viewportWait||document.hidden)return
+ let settle
+ function finish(timeout=false){
+   stopViewportWait()
+   // A split window or a persistently shorter visual viewport must not loop.
+   if(timeout)fullViewportH=innerHeight
+   viewportTimedOut=timeout
+   try{resumeInsert()}finally{viewportTimedOut=false}
+ }
+ function resized(){
+   clearTimeout(settle)
+   if(!keyboardOpen())settle=setTimeout(finish,90)
+ }
+ const deadline=setTimeout(()=>finish(true),450)
+ window.addEventListener('resize',resized)
+ if(window.visualViewport)visualViewport.addEventListener('resize',resized)
+ viewportWait=()=>{
+   clearTimeout(settle);clearTimeout(deadline)
+   window.removeEventListener('resize',resized)
+   if(window.visualViewport)visualViewport.removeEventListener('resize',resized)
+ }
+}
+function resumeInsert(){
+ if(insertDeferred&&!viewportWait&&!document.hidden&&!fxSheet.open&&tab===0)renderRows()
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){stopViewportWait();stopInsertFx()}
+ else resumeInsert()
+})
 fxSheet.addEventListener('close',resumeInsert)
-function stopInsertFx(){if(cancelInsert)cancelInsert()}
+function stopInsertFx(){
+ if(insertRetry){insertRetry();insertRetry=null}
+ if(cancelInsert)cancelInsert()
+}
 function clearFresh(){
+ stopViewportWait()
  beforeExpense=null;insertDeferred=false
  stopInsertFx()
  if(Ledger.takeFreshExpenses)Ledger.takeFreshExpenses(0,0,true)
@@ -185,7 +230,12 @@ function clearFresh(){
 listenPref(motionPref,()=>{if(reducedMotion())clearFresh()})
 function freshIds(){
  if(!fxInsertOn()||reducedMotion()){clearFresh();return []}
- if(document.hidden||fxSheet.open){insertDeferred=true;return []}
+ const waiting=!viewportTimedOut&&keyboardOpen()
+ if(document.hidden||fxSheet.open||waiting||viewportWait){
+   insertDeferred=true
+   if(waiting)scheduleViewportResume()
+   return []
+ }
  insertDeferred=false
  const previous=beforeExpense
  beforeExpense=null
@@ -311,10 +361,17 @@ function drawExpense(ctx,{rect,cloud},ms){
  }
  ctx.restore()
 }
-function startInsertFx(ids){
+function startInsertFx(ids,retried=false){
+ const startW=innerWidth,startH=innerHeight
  const results=$('results')
  const nodes=[...results.querySelectorAll('.bill[data-id]')].filter(el=>ids.includes(+el.dataset.id)&&!el.querySelector('.income'))
  if(!nodes.length)return
+ // Cleanup restores the normal swipe transition. Finish its scale reset before measuring.
+ if(retried)for(const row of nodes){
+   if(row.getAnimations)for(const animation of row.getAnimations()){
+     if(animation.transitionProperty==='transform')animation.finish()
+   }
+ }
  // Finish the initial page slide before sampling viewport coordinates.
  if($('main').getAnimations)for(const animation of $('main').getAnimations()){
    if(animation.animationName==='appear')animation.finish()
@@ -347,7 +404,7 @@ function startInsertFx(ids){
    cancelAnimationFrame(frame)
    observer.disconnect()
    window.removeEventListener('scroll',onScroll)
-   window.removeEventListener('resize',cleanup)
+   window.removeEventListener('resize',onResize)
    document.removeEventListener('visibilitychange',cleanup)
    for(const {row} of targets){
      if(row.hasAttribute('style'))row.removeAttribute('style')
@@ -359,13 +416,38 @@ function startInsertFx(ids){
  }
  // Ignore a queued scroll event from our own instant positioning.
  function onScroll(e){if(!e.isTrusted||scrollY!==initialY)cleanup()}
+ function onResize(){
+   cleanup()
+   if(!retried&&innerWidth===startW&&innerHeight>startH&&performance.now()-start<350){
+     let lastH=innerHeight,settle
+     const cancel=()=>{
+       clearTimeout(settle)
+       window.removeEventListener('resize',wait)
+       if(window.visualViewport)visualViewport.removeEventListener('resize',wait)
+       insertRetry=null
+     }
+     const wait=()=>{
+       if(innerWidth!==startW||innerHeight<lastH){cancel();return}
+       lastH=innerHeight
+       clearTimeout(settle)
+       settle=setTimeout(()=>{
+         cancel()
+         if(!document.hidden&&!fxSheet.open&&tab===0)startInsertFx(ids,true)
+       },70)
+     }
+     insertRetry=cancel
+     window.addEventListener('resize',wait)
+     if(window.visualViewport)visualViewport.addEventListener('resize',wait)
+     wait()
+   }
+ }
  const observer=new MutationObserver(()=>{
    if(fxSheet.open||!canvas.isConnected||targets.some(t=>!t.row.isConnected))cleanup()
  })
  observer.observe(fxSheet,{attributes:true,attributeFilter:['open']})
  observer.observe(document.body,{childList:true,subtree:true})
  window.addEventListener('scroll',onScroll,{passive:true})
- window.addEventListener('resize',cleanup)
+ window.addEventListener('resize',onResize)
  document.addEventListener('visibilitychange',cleanup)
  cancelInsert=cleanup
  for(const {row} of targets)row.classList.add('condensing')

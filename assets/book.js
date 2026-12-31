@@ -118,10 +118,12 @@ $('sheet').addEventListener('close',()=>{
  if(resumePending){resumePending=false;syncResume()}
 })
 function refresh(status=updateStatus()){
+ resumePending=false
  resetSwipe()
  clearTimeout(searchTimer)
  stopInsertFx()
  stopStatAnimations()
+ stopTankEaster()
  renderedState=status.state;renderedRev=status.rev
  disconnectPoster()
  renderPage(status)
@@ -333,6 +335,8 @@ function choose(s,c){
 }
 function done(msg,cents,memo){
  haptic(2)
+ blurActiveInput()
+ if(Ledger.hideKeyboard)Ledger.hideKeyboard()
  back();go(0)
  const detail=(cents<0?'−':cents>0?'+':'')+'¥'+fmtMoney(cents)+' · '+memo
  toast(msg+'\n'+detail,3200)
@@ -367,7 +371,9 @@ function togglePin(){
 }
 let press=null,opened=null,blockClick=false
 function closeSwipe(){
- if(opened)opened.classList.remove('swiped')
+ if(!opened)return
+ opened.classList.remove('swiped','armed')
+ opened.querySelector('.billDel').textContent='删除'
  opened=null
 }
 function cancelPress(){
@@ -383,6 +389,12 @@ function cancelPress(){
 function resetSwipe(){cancelPress();closeSwipe()}
 function swipeDelete(id){
  if(!opened||+opened.dataset.id!==id)return
+ if(!opened.classList.contains('armed')){
+   opened.classList.add('armed')
+   opened.querySelector('.billDel').textContent='确认删除'
+   haptic(0)
+   return
+ }
  closeSwipe()
  if(!Ledger.remove(id)){toast('删除失败，请刷新后重试');return}
  haptic(1);refresh();toast('已删除')
@@ -407,8 +419,7 @@ document.addEventListener('touchend',e=>{
  if(!opened||t.identifier!==start.identifier||Math.hypot(t.clientX-start.clientX,t.clientY-start.clientY)>10)return
  const button=opened.querySelector('.billDel')
  if(e.target!==button||document.elementFromPoint(t.clientX,t.clientY)!==button)return
- if(e.cancelable)e.preventDefault()
- button.click()
+ if(e.cancelable){e.preventDefault();button.click()}
 },{passive:false})
 document.addEventListener('pointerdown',e=>{
  if(!e.isPrimary||e.button!==0)return
@@ -418,7 +429,7 @@ document.addEventListener('pointerdown',e=>{
  const bill=e.target.closest('.bill[data-id]')
  const wrap=bill&&bill.closest('.billWrap')
  if(!wrap){closeSwipe();return}
- const startOffset=opened===wrap?-80:0
+ const startOffset=opened===wrap?(opened.classList.contains('armed')?-104:-84):0
  blockClick=!!opened
  if(!startOffset)closeSwipe()
  bill.setPointerCapture(e.pointerId)
@@ -444,7 +455,7 @@ document.addEventListener('pointermove',e=>{
    p.drag=true
    p.wrap.classList.add('swiping')
  }
- p.offset=clamp(p.startOffset+dx,-88,0)
+ p.offset=clamp(p.startOffset+dx,p.startOffset<-84?-112:-92,0)
  p.bill.style.transform='translateX('+p.offset+'px)'
 })
 document.addEventListener('pointerup',e=>{
