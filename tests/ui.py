@@ -10,7 +10,7 @@ with sync_playwright() as driver:
       revision:()=>String(window.rev||0),setSensorActive:v=>{window.sensor=v;window.sensorChanges=(window.sensorChanges||0)+1},inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['2.2.0',38,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['2.3.0',39,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length,size:Array.from(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).slice(16,24))};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
@@ -102,10 +102,12 @@ with sync_playwright() as driver:
     assert '100.0%' in page.inner_text('main') and '1笔' in page.inner_text('main')
     assert page.locator('.donut circle').count()>=2 and page.locator('.dailyBars i').count()>=28
     assert page.get_attribute('.art','preserveAspectRatio')=='xMaxYMax slice'
+    assert page.text_content('.heroToday b')=='¥12.80'
     page.screenshot(path='out/stats.png')
     page.click('#home')
     page.click('.month button:first-child')
     assert '本月支出' not in page.inner_text('.card') and '本月限额' not in page.inner_text('.gauge')
+    assert not page.locator('.heroToday').count()
     assert page.is_visible('#backToday')
     page.click('#backToday')
     assert '本月支出' in page.inner_text('.card') and not page.is_visible('#backToday')
@@ -121,6 +123,7 @@ with sync_playwright() as driver:
         touch.send('Input.dispatchTouchEvent',dict(type='touchEnd',touchPoints=[]))
         page.wait_for_timeout(200)
     hold(True)
+    assert not page.locator('.swiped,.swiping').count()
     assert not page.is_visible('#sheet')
     hold()
     assert '12.80' in page.inner_text('.removal')
@@ -156,7 +159,7 @@ with sync_playwright() as driver:
     assert page.input_value('#value')=='200'
     assert '购物' in page.inner_text('#suggestion')
     page.fill('#note','吃KFC')
-    assert page.input_value('#value')==''
+    assert page.input_value('#value')=='0.00'
     page.fill('#stamp','2026-12-30T19:30')
     assert '晚餐' in page.inner_text('#suggestion')
     page.fill('#value','7.25')
@@ -176,6 +179,80 @@ with sync_playwright() as driver:
     page.tap('#delete')
     page.wait_for_selector('.empty')
     assert '0.00' in page.inner_text('.total')
+    # Today excludes income, zero and yesterday. Exercise both themes and large totals.
+    page.evaluate('''()=>{
+      const heroRows=[[101,-1234,'餐饮','午餐',Date.now()],[102,500,'工资','工资',Date.now()],
+            [103,0,'交通','公交',Date.now()],[104,-100,'购物','昨日',Date.now()-86400000]]
+      for(const row of heroRows)Ledger.save(...row)
+      go(0)
+    }''')
+    for width in [320,390]:
+        page.set_viewport_size(dict(width=width,height=844))
+        for scheme in ['dark','light']:
+            page.emulate_media(color_scheme=scheme)
+            assert page.evaluate('''()=>{
+              syncTheme()
+              const fits=()=>[document.body,...document.querySelectorAll('.heroMain,.total,.heroToday,.heroToday b')]
+                .every(el=>el.scrollWidth<=el.clientWidth)
+              if(!fits()||document.querySelector('.heroToday').textContent!=='今日支出¥12.34')return false
+              Ledger.save(105,-99999999999,'餐饮','',Date.now());refresh()
+              const large=fits()
+              Ledger.remove(105);refresh()
+              return large
+            }''')
+    def swipe(i,dx=-65):
+        bill=page.locator(f'.bill[data-id="{i}"]')
+        bill.scroll_into_view_if_needed()
+        box=bill.bounding_box()
+        x,y=box['x']+box['width']*.6,box['y']+30
+        touch.send('Input.dispatchTouchEvent',dict(type='touchStart',touchPoints=[dict(x=x,y=y)]))
+        for step in range(1,5):
+            touch.send('Input.dispatchTouchEvent',dict(type='touchMove',touchPoints=[dict(x=x+dx*step/4,y=y)]))
+        touch.send('Input.dispatchTouchEvent',dict(type='touchEnd',touchPoints=[]))
+        page.wait_for_timeout(230)
+        assert not sheet.is_visible()
+    assert not page.locator('.billDel:visible').count()
+    swipe(101,-25)
+    assert not page.locator('.swiped').count()
+    swipe(101)
+    assert page.is_visible('.swiped[data-id="101"] .billDel')
+    swipe(102)
+    assert page.locator('.swiped').count()==1 and page.is_visible('.swiped[data-id="102"] .billDel')
+    swipe(102,65)
+    assert not page.locator('.swiped').count()
+    swipe(101)
+    page.tap('.swiped .bill')
+    assert not sheet.is_visible() and not page.locator('.swiped').count()
+    swipe(101)
+    page.tap('#count')
+    assert not sheet.is_visible() and not page.locator('.swiped').count()
+    swipe(101)
+    page.tap('.swiped .billDel')
+    assert page.inner_text('#toast')=='已删除' and page.text_content('.heroToday b')=='¥0.00'
+    assert page.text_content('.total')=='¥1.00' and page.evaluate('Ledger.totalBills()')==3
+    today=page.locator('.dayToggle[data-day="2026-12-30"]')
+    assert page.locator('.dayToggle[aria-expanded=true]').count()==2
+    today.click()
+    assert today.get_attribute('aria-expanded')=='false' and today.locator('.dayCnt').inner_text()=='2 笔'
+    assert page.locator('.bill').count()==1 and '昨日' in page.inner_text('.bill')
+    today.click()
+    assert page.locator('.bill').count()==3
+    today.click()
+    page.fill('#search','公交')
+    page.wait_for_selector('.bill[data-id="103"]')
+    assert today.get_attribute('aria-expanded')=='true'
+    page.fill('#search','')
+    page.wait_for_selector('.dayCnt')
+    assert today.get_attribute('aria-expanded')=='false'
+    page.click('.add')
+    page.fill('#value','8')
+    page.click('#quickSave')
+    page.wait_for_selector('.fxCanvas')
+    assert today.get_attribute('aria-expanded')=='true' and page.locator('.bill.condensing').count()==1
+    assert not page.locator('.billDel:visible').count()
+    page.wait_for_selector('.fxCanvas',state='detached')
+    assert not page.locator('.billWrap[style],.bill[style]').count()
+    page.evaluate('JSON.parse(Ledger.rows(0,Infinity)).forEach(r=>Ledger.remove(r[0]));go(0)')
     page.click('#auto')
     page.wait_for_selector('.link')
     settings_page=page.inner_text('main')
@@ -263,7 +340,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','2.2.0','Build 38','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','2.3.0','Build 39','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -334,7 +411,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v2.2.0' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v2.3.0' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -357,7 +434,10 @@ with sync_playwright() as driver:
     page.evaluate("""()=>{Ledger.rows=()=>JSON.stringify(Array.from({length:120},(_,i)=>[i+1,i===0?-123456:-100,'餐饮',i===110?'地铁':'咖啡','微信',Date.now()]));refresh()}""")
     assert '1,234.56' in page.inner_text('.bill >> nth=0')
     assert page.locator('.bill').count()==50
+    page.click('.dayToggle')
     page.click('.more')
+    assert page.inner_text('.dayCnt')=='100 笔' and not page.locator('.bill').count()
+    page.click('.dayToggle')
     assert page.locator('.bill').count()==100
     page.fill('#search','地铁')
     page.wait_for_timeout(250)
@@ -409,9 +489,28 @@ with sync_playwright() as driver:
     # Category overview: sample several dates and seven parent categories.
     page.set_viewport_size(dict(width=320,height=680))
     page.emulate_media(color_scheme='dark')
-    assert page.locator('.statCard[role=button][tabindex="0"]').count()==3
-    assert page.inner_text('.donutCenter b')=='¥727.50'
-    assert page.locator('.legendRow').count()==5 and page.locator('.bar div').count()==7
+    assert page.locator('.statCard[role=button][tabindex="0"]').count()==4
+    assert page.locator('.donutCenter b').all_text_contents()==['¥48.50','¥727.50']
+    assert '本日支出分析' in page.inner_text('main') and '本月支出分析' in page.inner_text('main')
+    assert page.locator('.donutBox').first.locator('.legendRow span').all_text_contents()==['餐饮']
+    assert page.locator('.legendRow').count()==6 and page.locator('.bar div').count()==7
+    assert page.evaluate('''()=>{
+      const original=Ledger.rows
+      try{
+        const list=[[1,500,'工资','','',Date.now()],[2,0,'购物','','',Date.now()]]
+        Ledger.rows=()=>JSON.stringify(list)
+        for(const count of [1,2]){
+          refresh()
+          const empty=document.querySelector('.emptyDonut')
+          if(!empty||empty.hasAttribute('data-anim')||!empty.textContent.includes('今日暂无支出')||
+             empty.querySelector('b').textContent!=='¥0.00'||document.querySelectorAll('.donutBox').length!==count)return false
+          empty.click()
+          if(statAnimations.size)return false
+          list.push([3,-100,'餐饮','','',+new Date(2026,11,1)])
+        }
+        return true
+      }finally{Ledger.rows=original;refresh()}
+    }''')
     assert page.evaluate('statAnimations.size===0 && document.body.scrollWidth<=320')
     snapshot="""()=>Array.from(document.querySelectorAll('.statCard'),c=>[
       c.textContent,c.querySelector('svg')?.outerHTML,
@@ -425,9 +524,9 @@ with sync_playwright() as driver:
           return !statAnimations.size
         }""")
         assert page.evaluate(snapshot)==final_cards
-    for index,kind in enumerate(('donut','daily','bars')):
-        mid=page.evaluate("""async kind=>{
-          const c=document.querySelector('[data-anim='+kind+']')
+    for index,kind in enumerate(('donut','donut','daily','bars')):
+        mid=page.evaluate("""async ([index,kind])=>{
+          const c=document.querySelectorAll('.statCard')[index]
           const arc=c.querySelector('circle[stroke-dasharray]')
           const dash=()=>[...c.querySelectorAll('circle[stroke-dasharray]')].reduce(
             (sum,x)=>sum+parseFloat(x.getAttribute('stroke-dasharray')),0)
@@ -440,24 +539,24 @@ with sync_playwright() as driver:
           const growing=v=>v>0&&v<1
           if(!zero||!growing(amounts[0])||statAnimations.size!==1||document.body.scrollWidth>320)return false
           if(arc)return amounts.every(growing)&&growing(dash()/target)&&
-            c.querySelector('circle:last-child').getAttribute('visibility')==='hidden'
+            (!index||c.querySelector('circle:last-child').getAttribute('visibility')==='hidden')
           const daily=kind==='daily',items=c.querySelectorAll(daily?'.dailyBars i':'.bar div')
           const scale=x=>parseFloat(x.style.transform.split('(')[1])
           if(!items[0].style.transform.startsWith(daily?'scaleY':'scaleX')||
              !growing(scale(items[0]))||scale(items[items.length-1])!==0)return false
           const pct=c.querySelector('[data-pct]')
           return daily||(growing(parseFloat(pct.textContent)/pct.dataset.pct)&&c.textContent.includes('实付 1笔'))
-        }""",kind)
+        }""",[index,kind])
         assert mid, kind
         during=page.evaluate(snapshot)
-        assert all(during[i]==final_cards[i] for i in range(3) if i!=index)
+        assert all(during[i]==final_cards[i] for i in range(4) if i!=index)
         check_stat_finish()
-    page.locator('.donutBox').press('Enter')
-    page.locator('[data-anim=daily]').press('Space')
+    page.locator('.donutBox').first.press('Enter')
+    page.locator('.donutBox').last.press('Space')
     assert page.evaluate("""()=>{
-      const c=document.querySelector('.donutBox'),old=statAnimations.get(c)
+      const [c,m]=document.querySelectorAll('.donutBox'),old=statAnimations.get(c),other=statAnimations.get(m)
       c.click()
-      return old&&statAnimations.size===2&&old!==statAnimations.get(c)&&c.querySelector('b').textContent==='¥0.00'
+      return old&&other&&statAnimations.get(m)===other&&statAnimations.size===2&&old!==statAnimations.get(c)&&c.querySelector('b').textContent==='¥0.00'
     }""")
     check_stat_finish()
     page.emulate_media(reduced_motion='reduce')
@@ -488,7 +587,7 @@ with sync_playwright() as driver:
     assert page.evaluate("""async ()=>{
       const play=()=>document.querySelectorAll('.statCard').forEach(c=>c.click())
       play()
-      if(statAnimations.size!==3)return false
+      if(statAnimations.size!==4)return false
       document.querySelector('.donutBox').remove()
       await Promise.resolve()
       if(statAnimations.size)return false
@@ -501,12 +600,14 @@ with sync_playwright() as driver:
       if(statAnimations.size)return false
       play()
       move(-1)
-      if(statAnimations.size||document.querySelector('.donutCenter b').textContent!=='¥18.00')return false
+      if(statAnimations.size||document.querySelectorAll('.donutBox').length!==1||document.querySelector('.donutCenter b').textContent!=='¥18.00')return false
       play()
       move(1)
       return statAnimations.size===0
     }""")
     assert page.evaluate(snapshot)==final_cards
+    # Keyboard replay can scroll the second donut into view. Tilt requires a visible hero.
+    page.evaluate('window.scrollTo(0,0)')
     page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))')
     assert page.evaluate('window.sensor===true')
     page.evaluate('onTilt(3.2, 4.5)')
@@ -733,6 +834,9 @@ with sync_playwright() as driver:
     actions(2)
     page.click('#pin')
     assert page.evaluate("Array.from(document.querySelectorAll('.pinned .bill'),b=>b.dataset.id)")==['2','1']
+    swipe(2)
+    assert page.is_visible('.pinned .swiped .billDel')
+    page.tap('#count')
     assert '另有置顶 · 支出 0.29' in page.inner_text('.day') and page.locator('.bill').count()==3
     page.fill('#search','苹果')
     page.wait_for_timeout(180)
@@ -810,6 +914,8 @@ with sync_playwright() as driver:
           watch.observe(document.body,{childList:true})
           window.animated=[...document.querySelectorAll('.bill.condensing')]
           return surface && surface.height>0 && surface.clientHeight<innerHeight &&
+            surface.clientWidth<=innerWidth &&
+            surface.width<=2*surface.clientWidth+2 && surface.height<=2*surface.clientHeight+2 &&
             animated.length===n && animated.every(el=>el.style.opacity!=='')
         }''',count)
     def cleaned():
@@ -819,8 +925,11 @@ with sync_playwright() as driver:
     def finished():
         page.wait_for_selector('.fxCanvas',state='detached')
         count,size,duration=page.evaluate('[animated.length,fxSize,fxDuration]')
+        # The midnight fixture spans two day groups. Include the intervening date header.
+        span=page.evaluate('animated.at(-1).getBoundingClientRect().bottom-animated[0].getBoundingClientRect().top')
+        assert size[1]<=span+129
         print('Insertion:',count,'rows, canvas CSS px',size,'observed ms',duration)
-        assert duration>=650+(count-1)*130
+        assert 840+(count-1)*140<=duration<=1010+(count-1)*140
         cleaned()
     page.click('.add')
     for width,height in [(320,680),(390,844)]:
@@ -844,17 +953,38 @@ with sync_playwright() as driver:
             assert sizes['width']>3*sizes['cancel'] and sizes['height']==44
             assert sizes['matchesPrimary'] and sizes['color']==('rgb(11, 36, 28)' if scheme=='dark' else 'rgb(255, 255, 255)')
     assert page.inner_text('#quickSave')=='确认'
+    assert page.input_value('#value')=='0.00'
+    page.click('#plus')
+    page.click('#quickSave')
+    assert sheet.is_visible() and page.inner_text('#err')=='请输入大于 0 的金额，最多两位小数'
+    assert page.evaluate('fxRows.length')==0
+    for key,expected in [('5','5'),('0','0'),('.','0.'),('Backspace','')]:
+        page.evaluate('back();edit()')
+        page.press('#value',key)
+        assert page.input_value('#value')==expected and page.evaluate('!defaultZero&&!autoAmount')
     page.click('#quickSave')
     assert sheet.is_visible() and '请输入有效金额' in page.inner_text('#err')
-    assert page.evaluate('fxRows.length')==0
-    page.fill('#value','12')
+    for raw,data,expected in [('0.005',None,'5'),('.0.00',None,'0.'),('0.0',None,''),
+                              ('0.500','5','5'),('0..00','.','0.'),('0.2300','23','23'),
+                              ('120.00','120.00','120.00')]:
+        page.evaluate('''([raw,data])=>{
+          back();edit()
+          const value=$('value'),init={inputType:'insertText',data,cancelable:false}
+          value.setSelectionRange(2,2)
+          value.dispatchEvent(new InputEvent('beforeinput',init))
+          value.value=raw
+          value.dispatchEvent(new InputEvent('input',init))
+        }''',[raw,data])
+        assert page.input_value('#value')==expected and page.evaluate('!defaultZero&&!autoAmount')
+    page.evaluate('back();edit()')
     page.click('#quickSave')
     running(1)
-    assert '记账成功' in page.inner_text('#toast') and not sheet.is_visible()
-    assert page.evaluate('fxRows.map(r=>r.slice(0,2))')==[[1,-1200]]
+    assert '记账成功' in page.inner_text('#toast') and '¥0.00' in page.inner_text('#toast') and not sheet.is_visible()
+    assert page.evaluate('fxRows.map(r=>r.slice(0,2))')==[[1,0]]
     finished()
     page.click('.bill[data-id="1"]')
     assert page.is_visible('#delete') and page.is_visible('#form .primary')
+    assert page.input_value('#value')=='0.00' and page.evaluate('!defaultZero')
     page.fill('#value','13')
     page.click('#quickSave')
     assert '修改成功' in page.inner_text('#toast') and not sheet.is_visible()
@@ -876,14 +1006,33 @@ with sync_playwright() as driver:
     finished()
     page.evaluate('refresh()')
     assert not page.locator('.fxCanvas').count()
-    for scheme,expected in [('light',['#135e4d','#e5a63e']),('dark',['#68efbd','#fff6bf','#fffdf1'])]:
+    for scheme,expected in [('light',['#135e4d','#e5a63e']),('dark',['#68efbd','#c9f39d','#fff6cf'])]:
         page.emulate_media(color_scheme=scheme)
         assert page.evaluate('''expected=>{
           syncTheme()
-          const el=document.querySelector('.bill'),cloud=expenseCloud(el,el.getBoundingClientRect())
+          const el=document.querySelector('.bill'),cloud=expenseCloud(el,el.getBoundingClientRect()).particles
           return expected.every(color=>cloud.some(p=>p.color===color)) &&
-            cloud.every(p=>p.size>=1.4&&p.size<=3.1)
+            cloud.filter(p=>p.kind==='core').length===26 &&
+            cloud.filter(p=>p.kind==='dust'&&p.size>=.9&&p.size<=1.9).length===34 &&
+            cloud.filter(p=>p.kind==='star').length===12
         }''',expected)
+        # Compare the core and halo at equal distances from the wide gradient's peak
+        # by extrapolating its linear slope from two points outside the core.
+        pixels=page.evaluate('''()=>{
+          const dark=document.documentElement.classList.contains('dark')
+          const canvas=document.createElement('canvas')
+          canvas.width=200;canvas.height=70
+          const ctx=canvas.getContext('2d')
+          ctx.fillStyle=getComputedStyle(document.querySelector('.bill').closest('.box')).backgroundColor
+          ctx.fillRect(0,0,200,70)
+          ctx.globalCompositeOperation=dark?'lighter':'source-over'
+          drawSweep(ctx,new DOMRect(0,0,200,70),.5,dark,catColor('交通'))
+          return [100,116,132,175].map(x=>Array.from(ctx.getImageData(x,35,1,1).data).slice(0,3))
+        }''')
+        core,halo,outer,bg=pixels
+        print(scheme,'sweep RGB',pixels)
+        assert halo!=bg and halo[2]-bg[2]>halo[0]-bg[0]
+        assert sum(core)>2*sum(halo)-sum(outer)+12
     page.emulate_media(color_scheme='light')
     for args in ('1,false','0,true'):
         page.evaluate('submitBill('+args+')')
@@ -904,10 +1053,12 @@ with sync_playwright() as driver:
     assert page.evaluate("tab===0&&!query&&+month===+new Date(2026,10,1)&&!destination")
     running(1)
     finished()
-    page.evaluate('playFresh([3,2,1])')
+    page.emulate_media(color_scheme='dark')
+    page.evaluate('syncTheme();playFresh([3,2,1])')
     running(3)
     assert page.evaluate("animated.map(el=>el.dataset.id).join()")== '1,2,3'
     finished()
+    page.emulate_media(color_scheme='light')
     page.evaluate('playFresh([17])')
     running(1)
     assert page.evaluate("scrollY>0")
@@ -958,7 +1109,7 @@ with sync_playwright() as driver:
     def check_quick_add():
         assert page.evaluate("tab===0&&isThisMonth()&&!query&&sheet.open&&!current")
         assert page.evaluate("document.activeElement.id==='minus'&&!document.activeElement.matches('input,textarea')")
-        assert page.is_visible('#sheet #quickSave') and page.input_value('#value')==''
+        assert page.is_visible('#sheet #quickSave') and page.input_value('#value')=='0.00'
         assert page.evaluate("$('stamp').value.startsWith(day(new Date()))")
         page.click('#value')
         assert page.evaluate("document.activeElement.id==='value'")

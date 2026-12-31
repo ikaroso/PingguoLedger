@@ -5,8 +5,17 @@ function filterRows(text){
  clearTimeout(searchTimer)
  searchTimer=setTimeout(renderRows,100)
 }
+const collapsedDays=new Set()
+function toggleDay(k){
+ if(query)return
+ haptic(0)
+ if(collapsedDays.has(k))collapsedDays.delete(k)
+ else collapsedDays.add(k)
+ renderRows()
+}
 function renderRows(){
  if(!$('results')||tab!==0)return
+ resetSwipe()
  stopInsertFx()
  const ids=freshIds()
  const found=query?rows.filter(([,n,c,note,src])=>
@@ -18,6 +27,10 @@ function renderRows(){
  }
  const groups=new Map(),pinned=[],ordinary=[],pinDays=new Map()
  for(const r of found){
+   if(ids.includes(r[0])){
+     collapsedDays.delete(day(new Date(r[5])))
+     if(!(r[6]>0))limit=Math.max(limit,ordinary.length+1)
+   }
    if(!(r[6]>0)){ordinary.push(r);continue}
    pinned.push(r)
    const key=day(new Date(r[5]))
@@ -26,7 +39,7 @@ function renderRows(){
  pinned.sort((a,b)=>b[6]-a[6]||b[5]-a[5]||b[0]-a[0])
  function bill([id,n,c,note,src,t,pin]){
    const tone=catColor(c)
-   return '<button class="bill" data-id="'+id+'" onclick="edit('+id+')"><i class="ic" style="--ic-bg:'+tone+'22;--ic-fg:'+tone+'">'+icon(c)+'</i><span>'+escapeText(note||c)+'<small>'+(pin?'📌 '+shortStamp(t):time(new Date(t)))+' · '+escapeText(src)+(note?' · '+escapeText(c):'')+'</small></span><b class="'+(n>0?'income':'')+'">'+(n>0?'+':n<0?'−':'')+fmtMoney(n)+'</b></button>'
+   return '<div class="billWrap" data-id="'+id+'"><button type="button" class="billDel" tabindex="-1" onclick="swipeDelete('+id+')">删除</button><button class="bill" data-id="'+id+'" onclick="edit('+id+')"><i class="ic" style="--ic-bg:'+tone+'22;--ic-fg:'+tone+'">'+icon(c)+'</i><span>'+escapeText(note||c)+'<small>'+(pin?'📌 '+shortStamp(t):time(new Date(t)))+' · '+escapeText(src)+(note?' · '+escapeText(c):'')+'</small></span><b class="'+(n>0?'income':'')+'">'+(n>0?'+':n<0?'−':'')+fmtMoney(n)+'</b></button></div>'
  }
  let html=pinned.length?'<section class="pinned box list"><h3>📌 已置顶 · '+pinned.length+' 笔</h3>'+pinned.map(bill).join('')+'</section>':''
  for(const r of ordinary.slice(0,limit)){
@@ -39,7 +52,12 @@ function renderRows(){
    const partial=ordinary.length>limit && k===day(new Date(ordinary[limit][5]))
    const pinnedOut=pinDays.get(k)
    const extra=pinnedOut===undefined?'':'<br>另有置顶'+(pinnedOut>0?' · 支出 '+fmtMoney(pinnedOut):'')
-   html+='<div class="row day">'+dayHeading(k)+'<span>'+(partial?'已显示部分 · ':query?'匹配项 · ':'')+'支出 '+fmtMoney(sum)+extra+'</span></div><div class="box list">'+list.map(bill).join('')+'</div>'
+   const collapsed=!query&&collapsedDays.has(k)
+   const count=collapsed?`<em class="dayCnt">${list.length} 笔</em>`:''
+   const prefix=partial?'已显示部分 · ':query?'匹配项 · ':''
+   html+=`<button type="button" class="row day dayToggle${collapsed?' collapsed':''}" data-day="${k}" aria-expanded="${!collapsed}" ${query?'disabled':''} onclick="toggleDay('${k}')">
+     <b>${chev('右')}${dayHeading(k)}${count}</b><span>${prefix}支出 ${fmtMoney(sum)}${extra}</span></button>`
+   if(!collapsed)html+='<div class="box list">'+list.map(bill).join('')+'</div>'
  }
  if(ordinary.length>limit)html+='<button class="link more" onclick="limit+=50;renderRows()">加载更多 · 剩余 '+(ordinary.length-limit)+' 笔</button>'
  $('results').innerHTML=html

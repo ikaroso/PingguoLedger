@@ -118,6 +118,7 @@ $('sheet').addEventListener('close',()=>{
  if(resumePending){resumePending=false;syncResume()}
 })
 function refresh(status=updateStatus()){
+ resetSwipe()
  clearTimeout(searchTimer)
  stopInsertFx()
  stopStatAnimations()
@@ -161,21 +162,31 @@ function renderPage({a,b,waiting}){
  '<div class="noteItem"><i class="ic sm" style="--ic-bg:#4688c722;--ic-fg:#4688c7">'+icon('账本')+'</i><div><h3>完全离线</h3><p>无联网权限，不保存通知原文；账本仅存本机，卸载会清空，建议定期导出 CSV 备份。</p></div></div></div>'+
  aboutCard();return}
  rows=tab===1&&statsView===2?loadLab(renderedRev).monthRows:JSON.parse(Ledger.rows(+month,+shift(1)))
- let out=0,inc=0,cats=Object.create(null),counts=Object.create(null)
+ const today=isThisMonth()?day(new Date()):'',todayCats=Object.create(null)
+ let todayOut=0,out=0,inc=0,cats=Object.create(null),counts=Object.create(null)
  for(let r of rows){
  let [,n,c,,,t]=r
- if(n>0)inc+=n;else if(n<0){const parent=c.split('·')[0];out-=n;cats[parent]=(cats[parent]||0)-n;counts[parent]=(counts[parent]||0)+1}
+ if(n>0)inc+=n;else if(n<0){
+   const parent=c.split('·')[0]
+   out-=n;cats[parent]=(cats[parent]||0)-n;counts[parent]=(counts[parent]||0)+1
+   if(today&&day(new Date(t))===today){
+     todayOut-=n
+     todayCats[parent]=(todayCats[parent]||0)-n
+   }
+ }
  }
  let options=''
  for(let i=-24;i<=12;i++){let d=shift(i);options+='<option value="'+i+'" '+(i===0?'selected':'')+'>'+d.getFullYear()+'年 '+(d.getMonth()+1)+'月</option>'}
  const mLabel=monthLabel(),scene=heroScene()
- let html='<section class="card" style="background:'+scene.theme.bg+';border-color:'+scene.theme.border+';box-shadow:0 10px 24px '+scene.theme.shadow+'">'+scene.svg+'<div class="month"><button aria-label="上个月" onclick="move(-1)">'+chev('左')+'</button><select onchange="move(+this.value)">'+options+'</select><button aria-label="下个月" onclick="move(1)">'+chev('右')+'</button>'+(isThisMonth()?'':'<button class="todayPill" id="backToday" onclick="jumpToday()">回本月</button>')+'</div><small>'+mLabel+'支出</small><div class="total"><span>¥</span>'+fmtMoney(out)+'</div><div class="split"><div><small>收入</small><b>¥ '+fmtMoney(inc)+'</b></div><div><small>结余</small><b>'+signedYuan(inc-out)+'</b></div></div></section>'
+ const todayBlock=today?'<div class="heroToday"><small>今日支出</small><b><span>¥</span>'+fmtMoney(todayOut)+'</b></div>':''
+ let html='<section class="card" style="background:'+scene.theme.bg+';border-color:'+scene.theme.border+';box-shadow:0 10px 24px '+scene.theme.shadow+'">'+scene.svg+'<div class="month"><button aria-label="上个月" onclick="move(-1)">'+chev('左')+'</button><select onchange="move(+this.value)">'+options+'</select><button aria-label="下个月" onclick="move(1)">'+chev('右')+'</button>'+(isThisMonth()?'':'<button class="todayPill" id="backToday" onclick="jumpToday()">回本月</button>')+'</div><div class="heroMain"><div><small>'+mLabel+'支出</small><div class="total"><span>¥</span>'+fmtMoney(out)+'</div></div>'+todayBlock+'</div><div class="split"><div><small>收入</small><b>¥ '+fmtMoney(inc)+'</b></div><div><small>结余</small><b>'+signedYuan(inc-out)+'</b></div></div></section>'
  if(tab===1){
  html+='<div class="tabs subTabs">'+['分类总览','全年洞察','实验统计'].map((name,i)=>
    '<button id="sv'+i+'" class="'+(statsView===i?'active':'')+'" onclick="setStatsView('+i+')">'+name+'</button>').join('')+'</div>'
  if(statsView===1)html+=yearInsightsPanel()
  else if(statsView===2)html+=labPanel(rows,out,inc)
  else{
+   if(today)html+='<h2>本日支出分析</h2>'+expenseDonut(sortedCategories(todayCats),todayOut,'本日支出')
    html+='<h2>'+mLabel+'支出分析</h2>'
    if(!out)html+=emptyBox(mLabel+'暂无支出','点下方「记一笔」新增记录，或切换其他月份查看')
    else html+=statsPanel(cats,counts,out,rows)
@@ -192,7 +203,7 @@ function renderPage({a,b,waiting}){
  if(tab===1&&statsView===1)scrollHeatToSelected()
  if(tab===1&&statsView===2)mountPoster()
 }
-let origStamp,origInput,origNote,current,sign,category,locked,autoAmount,memoCandidates=[]
+let origStamp,origInput,origNote,current,sign,category,locked,autoAmount,defaultZero,memoCandidates=[]
 function edit(id,autoFocus=true){
  if(!autoFocus)blurActiveInput()
  if(id&&renderedRev!==revision())refresh()
@@ -203,10 +214,40 @@ function edit(id,autoFocus=true){
  $('form').innerHTML='<div class="row editHead"><div class="tabs"><button id="minus" onclick="choose(-1)">支出</button><button id="plus" onclick="choose(1)">收入</button></div><button class="quickSave" id="quickSave" onclick="save()">确认</button><button class="cancelBtn" onclick="back()">取消</button></div><div class="amount">¥<input inputmode="decimal" id="value" maxlength="10" placeholder="0.00"></div><label>备注<textarea rows="1" maxlength="80" id="note" placeholder="商家或一句话，如 200 山姆"></textarea></label><div id="memoChips" class="memoChips"></div><div id="suggestion" class="row"></div><div class="grid" id="cats"></div><label>时间<input type="datetime-local" id="stamp"></label><p id="err"></p><div class="row">'+(id?'<button class="danger" id="delete" onclick="removeBill()">删除</button>':'')+'<button class="primary" onclick="save()">保存</button></div>'
  $('stamp').value=day(d)+'T'+time(d)
  origStamp=current?current[5]:null;origInput=$('stamp').value
- if(current){$('value').value=money(Math.abs(current[1]));$('note').value=current[3]}
+ const value=$('value')
+ defaultZero=!current
+ value.value=current?money(Math.abs(current[1])):'0.00'
+ if(current)$('note').value=current[3]
  origNote=$('note').value
  autoAmount=false
- $('value').oninput=()=>{autoAmount=false}
+ function manualAmount(text){
+   value.value=text==='.'?'0.':text
+   defaultZero=autoAmount=false
+ }
+ value.onfocus=value.onclick=()=>{if(defaultZero)value.select()}
+ value.onbeforeinput=e=>{
+   if(!defaultZero||!e.cancelable)return
+   if(e.inputType==='deleteContentBackward'){
+     e.preventDefault()
+     manualAmount('')
+   }else if(e.inputType==='insertText'&&/^[0-9.]$/.test(e.data)){
+     e.preventDefault()
+     manualAmount(e.data)
+   }
+ }
+ value.oninput=e=>{
+   autoAmount=false
+   if(!defaultZero)return
+   let text=value.value
+   // Some IMEs commit without a cancellable beforeinput. Preserve whole replacements.
+   if(text==='0.0'&&e.data!==text)text=''
+   else if(text.length>4&&e.data!==text){
+     if(e.data&&/^[0-9.]+$/.test(e.data)&&text.length===4+e.data.length)text=e.data
+     else if(text.startsWith('0.00'))text=text.slice(4)
+     else if(text.endsWith('0.00'))text=text.slice(0,-4)
+   }
+   manualAmount(text)
+ }
  $('note').oninput=()=>infer(true)
  $('stamp').oninput=()=>infer(false)
  choose(current?(current[1]>0?1:-1):-1,current&&current[2])
@@ -241,7 +282,7 @@ function renderMemoChips(query){
  const list=getMemoList(q).filter(([label])=>!nq||(typeof normMemo==='function'?normMemo(label):label.toLowerCase())!==nq).slice(0,6)
  memoCandidates=list
  if(!list.length){box.innerHTML='';return}
- const noVal=!$('value').value.trim()
+ const noVal=!$('value').value.trim()||defaultZero
  box.innerHTML=list.map(([label,cat,cnt,avg],i)=>'<button type="button" class="memoChip" onclick="pickMemo('+i+')">'+escapeText(label)+(cnt>=2&&avg>0&&noVal?'<small>均¥'+(avg<100?money(avg):Math.round(avg/100))+'</small>':'')+'</button>').join('')
 }
 function pickMemo(idx){
@@ -257,9 +298,10 @@ function pickMemo(idx){
 }
 function infer(fill){
  const parsed=quickNote(),value=$('value')
- if(fill&&(!value.value||autoAmount)){
-   value.value=parsed.amount||''
+ if(fill&&(!value.value||autoAmount||defaultZero)&&(parsed.amount||autoAmount)){
+   value.value=parsed.amount||'0.00'
    autoAmount=!!parsed.amount
+   defaultZero=!autoAmount
  }
  const memo=autoAmount?parsed.memo:$('note').value.trim()
  const hour=new Date($('stamp').value).getHours()
@@ -323,33 +365,99 @@ function togglePin(){
  if(!Ledger.pin(current[0],on)){$('err').textContent='置顶操作失败，请刷新后重试';return}
  haptic(1);back();refresh();toast(on?'已置顶':'已取消置顶')
 }
-let press=null,blockClick=false
+let press=null,opened=null,blockClick=false
+function closeSwipe(){
+ if(opened)opened.classList.remove('swiped')
+ opened=null
+}
 function cancelPress(){
- if(press)clearTimeout(press.timer)
+ if(!press)return
+ clearTimeout(press.timer)
+ if(press.drag){
+   press.wrap.classList.remove('swiping')
+   press.bill.style.removeProperty('transform')
+   if(!press.bill.style.length)press.bill.removeAttribute('style')
+ }
  press=null
 }
+function resetSwipe(){cancelPress();closeSwipe()}
+function swipeDelete(id){
+ if(!opened||+opened.dataset.id!==id)return
+ closeSwipe()
+ if(!Ledger.remove(id)){toast('删除失败，请刷新后重试');return}
+ haptic(1);refresh();toast('已删除')
+}
+// Chromium can suppress the first synthetic click after a horizontal fling.
+// Only handle a stationary single-finger tap that ends inside the exposed action.
+let deleteTap=null
+document.addEventListener('touchstart',e=>{
+ const button=e.target.closest('.billDel')
+ deleteTap=button&&e.touches.length===1?e.touches[0]:null
+},{passive:true})
+document.addEventListener('touchmove',e=>{
+ if(!deleteTap)return
+ const t=e.touches[0]
+ if(Math.hypot(t.clientX-deleteTap.clientX,t.clientY-deleteTap.clientY)>10)deleteTap=null
+},{passive:true})
+document.addEventListener('touchcancel',()=>{deleteTap=null})
+document.addEventListener('touchend',e=>{
+ if(!deleteTap)return
+ const t=e.changedTouches[0],start=deleteTap
+ deleteTap=null
+ if(!opened||t.identifier!==start.identifier||Math.hypot(t.clientX-start.clientX,t.clientY-start.clientY)>10)return
+ const button=opened.querySelector('.billDel')
+ if(e.target!==button||document.elementFromPoint(t.clientX,t.clientY)!==button)return
+ if(e.cancelable)e.preventDefault()
+ button.click()
+},{passive:false})
 document.addEventListener('pointerdown',e=>{
+ if(!e.isPrimary||e.button!==0)return
  cancelPress()
  blockClick=false
+ if(e.target.closest('.billDel'))return
  const bill=e.target.closest('.bill[data-id]')
- if(!bill||!e.isPrimary||e.button!==0)return
+ const wrap=bill&&bill.closest('.billWrap')
+ if(!wrap){closeSwipe();return}
+ const startOffset=opened===wrap?-80:0
+ blockClick=!!opened
+ if(!startOffset)closeSwipe()
  bill.setPointerCapture(e.pointerId)
- press={id:e.pointerId,x:e.clientX,y:e.clientY,timer:setTimeout(()=>{
+ press={bill,wrap,id:e.pointerId,x:e.clientX,y:e.clientY,startOffset}
+ if(!blockClick)press.timer=setTimeout(()=>{
    if(bill.isConnected&&!document.hidden){
      blockClick=true
      billActions(Number(bill.dataset.id))
    }
    cancelPress()
- },550)}
+ },550)
 })
 document.addEventListener('pointermove',e=>{
- if(press&&press.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10){
+ const p=press
+ if(!p||p.id!==e.pointerId)return
+ const dx=e.clientX-p.x,dy=e.clientY-p.y
+ if(!p.drag){
+   if(Math.hypot(dx,dy)<=10)return
+   clearTimeout(p.timer)
    blockClick=true
-   cancelPress()
+   if(Math.abs(dx)<=Math.abs(dy)*1.15||(!p.startOffset&&dx>=0)){resetSwipe();return}
+   stopInsertFx()
+   p.drag=true
+   p.wrap.classList.add('swiping')
  }
+ p.offset=clamp(p.startOffset+dx,-88,0)
+ p.bill.style.transform='translateX('+p.offset+'px)'
 })
-for(const name of ['pointerup','pointercancel','scroll','visibilitychange'])document.addEventListener(name,cancelPress,true)
-window.addEventListener('blur',cancelPress)
+document.addEventListener('pointerup',e=>{
+ if(!press||press.id!==e.pointerId)return
+ closeSwipe()
+ if(press.drag&&press.offset<-36){
+   opened=press.wrap
+   opened.classList.add('swiped')
+ }
+ cancelPress()
+},true)
+for(const name of ['pointercancel','scroll','visibilitychange'])document.addEventListener(name,resetSwipe,true)
+window.addEventListener('blur',resetSwipe)
 document.addEventListener('contextmenu',e=>{if(e.target.closest('.bill'))e.preventDefault()})
 document.addEventListener('click',e=>{
  if(blockClick&&e.detail){e.preventDefault();e.stopImmediatePropagation();blockClick=false}

@@ -193,45 +193,123 @@ function freshIds(){
    previous&&previous.month===+month?rows.filter(r=>r[1]<=0&&!previous.ids.has(r[0])).map(r=>r[0]):[]
  return query?[]:ids.slice(-3)
 }
+const insertDuration=940,insertStagger=140
 function expenseCloud(row,rect){
  const dark=document.documentElement.classList.contains('dark')
- const icon=row.querySelector('.ic')
- const tone=icon.style.getPropertyValue('--ic-fg')
- const colors=dark?[tone,'#68efbd','#fff6bf','#fffdf1']:[tone,tone,'#135e4d','#e5a63e']
+ const icon=row.querySelector('.ic'),tone=icon.style.getPropertyValue('--ic-fg')
+ const colors=dark?[tone,'#68efbd','#c9f39d','#fff6cf']:[tone,tone,'#135e4d','#e5a63e']
  const zones=[icon,row.querySelector('span'),row.querySelector('b')].map(el=>el.getBoundingClientRect())
- return Array.from({length:36},(_,i)=>{
-   const z=zones[i%3],angle=Math.PI*(.05+Math.random()*.9),radius=28+44*Math.random()
-   const x=z.left+z.width*(.1+.8*Math.random()),y=rect.top+rect.height*(.28+.44*Math.random())
-   const dx=radius*Math.cos(angle),dy=-radius*Math.sin(angle)
-   return {x,y,dx,dy,cx:.45*dx-.56*dy,cy:.45*dy+.56*dx,
-     delay:Math.random()*155,size:1.4+Math.random()*1.7,color:colors[i%4]}
+ const ix=zones[0].left+zones[0].width/2,iy=zones[0].top+zones[0].height/2
+ const particles=Array.from({length:72},(_,i)=>{
+   const z=zones[i%3],phase=Math.random()*Math.PI*2,radius=45+Math.random()*38
+   const x=i%3?z.left+z.width*(.1+.8*Math.random()):ix
+   const y=i%3?z.top+z.height*(.3+.4*Math.random()):iy
+   const dx=clamp(radius*Math.cos(phase),rect.left-x-12,rect.right-x+12)
+   const dy=radius*Math.sin(phase)*.88
+   const kind=i<26?'core':i<60?'dust':'star'
+   const size=kind==='core'?1.6+Math.random()*1.5:kind==='dust' ? .9+Math.random():3+Math.random()*2
+   return {kind,size,x,y,phase,dx,dy,cx:.52*dx-.64*dy,cy:.52*dy+.64*dx,
+     delay:Math.random()*145,color:colors[i%4]}
  })
+ const sparks=Array.from({length:8},(_,i)=>({
+   x:i%2?zones[2].left+zones[2].width*Math.random():ix+Math.random()*32-16,
+   y:iy-8-Math.random()*12,dx:Math.random()*16-8,dy:10+Math.random()*8,
+   color:colors[i%4],delay:500+Math.random()*80
+ }))
+ return {dark,tone,ix,iy,particles,sparks}
 }
-function drawExpense(ctx,{rect,particles},ms){
- for(const p of particles){
-   const t=(ms-p.delay)/600
-   if(t<=0||t>=1)continue
-   const alpha=Math.min(1,t*6,(1-t)*4)
-   ctx.fillStyle=p.color
-   for(let i=2;i>=0;i--){
-     const u=Math.pow(Math.max(0,t-i*.035),1.6),v=1-u
-     const x=p.x+v*v*p.dx+2*u*v*p.cx,y=p.y+v*v*p.dy+2*u*v*p.cy
-     if(!i){
-       ctx.globalAlpha=.14*alpha
-       ctx.beginPath();ctx.arc(x,y,p.size*2.4,0,Math.PI*2);ctx.fill()
+function drawStar(ctx,x,y,size,angle){
+ ctx.beginPath()
+ for(let i=0;i<8;i++){
+   const a=angle+i*Math.PI/4,r=i%2?size*.28:size
+   ctx.lineTo(x+r*Math.cos(a),y+r*Math.sin(a))
+ }
+ ctx.closePath();ctx.fill()
+}
+function drawParticle(ctx,p,t){
+ // Sample the same accelerating Bezier backwards for a continuous tapered trail.
+ const alpha=Math.min(1,t*6,(1-t)*5)
+ ctx.fillStyle=ctx.strokeStyle=p.color
+ let x,y
+ for(let i=0;i<=(p.kind==='core'?4:0);i++){
+   const u=Math.max(0,t-i*.036)**2,v=1-u
+   const px=p.x+v*v*p.dx+2*u*v*p.cx,py=p.y+v*v*p.dy+2*u*v*p.cy
+   if(i){
+     ctx.globalAlpha=alpha*.72*(1-i/5)
+     ctx.lineWidth=p.size*1.25*(1-i/5)
+     ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(px,py);ctx.stroke()
+   }else{
+     ctx.globalAlpha=alpha
+     if(p.kind==='star'){
+       drawStar(ctx,px,py,p.size*(.55+t),p.phase+t*1.4)
+       return
      }
-     ctx.globalAlpha=alpha*(1-i*.37)
-     ctx.beginPath();ctx.arc(x,y,p.size*(1-i*.23),0,Math.PI*2);ctx.fill()
+     if(p.kind==='dust')ctx.globalAlpha*=.55+.45*Math.sin(p.phase+t*36)
+     else{
+       ctx.globalAlpha=.16*alpha
+       ctx.beginPath();ctx.arc(px,py,p.size*2.5,0,Math.PI*2);ctx.fill()
+       ctx.globalAlpha=alpha
+     }
+     ctx.beginPath();ctx.arc(px,py,p.size,0,Math.PI*2);ctx.fill()
    }
+   x=px;y=py
  }
- const sweep=(ms-340)/280
- if(sweep>0&&sweep<1){
-   const x=rect.left+sweep*rect.width,g=ctx.createLinearGradient(x-60,0,x+60,0)
-   const dark=document.documentElement.classList.contains('dark'),shine=dark?'#baffd8':'#135e4d'
+}
+function drawSweep(ctx,rect,t,dark,tone){
+ const {left,top,right,bottom,width,height}=rect,r=14
+ const fade=Math.sin(Math.PI*t)
+ ctx.beginPath()
+ ctx.moveTo(left+r,top)
+ ctx.arcTo(right,top,right,bottom,r);ctx.arcTo(right,bottom,left,bottom,r)
+ ctx.arcTo(left,bottom,left,top,r);ctx.arcTo(left,top,right,top,r)
+ ctx.closePath()
+ ctx.strokeStyle=tone
+ ctx.globalAlpha=.09*fade;ctx.lineWidth=5;ctx.stroke()
+ ctx.globalAlpha=.46*fade;ctx.lineWidth=1;ctx.stroke()
+ ctx.save()
+ ctx.clip()
+ const x=left-60+t*(width+120),y=top+height/2
+ const angle=Math.PI/10
+ for(const radius of [56,13]){
+   const core=radius===13
+   const shine=core?(dark?'#e9fff2':'#ffffff'):tone
+   const opacity=core?(dark ? .36:.52):(dark ? .22:.20)
+   const dx=radius*Math.cos(angle),dy=radius*Math.sin(angle)
+   const g=ctx.createLinearGradient(x-dx,y-dy,x+dx,y+dy)
    g.addColorStop(0,shine+'00');g.addColorStop(.5,shine);g.addColorStop(1,shine+'00')
-   ctx.globalAlpha=(dark ? .32 : .18)*Math.sin(Math.PI*sweep);ctx.fillStyle=g
-   ctx.fillRect(rect.left,rect.top,rect.width,rect.height)
+   ctx.fillStyle=g;ctx.globalAlpha=fade*opacity
+   ctx.fillRect(left,top,width,height)
  }
+ ctx.restore()
+}
+function drawExpense(ctx,{rect,cloud},ms){
+ const {dark,tone,ix,iy,particles,sparks}=cloud
+ ctx.save()
+ ctx.globalCompositeOperation=dark?'lighter':'source-over'
+ ctx.lineCap='round'
+ for(const p of particles){
+   const t=(ms-p.delay)/510
+   if(t>0&&t<1)drawParticle(ctx,p,t)
+ }
+ const ring=(ms-240)/340,wave=(ms-470)/180
+ ctx.strokeStyle=dark?'#68efbd':tone
+ if(ring>0&&ring<1){
+   ctx.beginPath();ctx.arc(ix,iy,18+22*(1-ring)**2,0,Math.PI*2)
+   ctx.globalAlpha=.12*Math.sin(Math.PI*ring);ctx.lineWidth=5;ctx.stroke()
+   ctx.globalAlpha*=5;ctx.lineWidth=1.4;ctx.stroke()
+ }
+ if(wave>0&&wave<1){
+   ctx.globalAlpha=.65*(1-wave);ctx.lineWidth=.85
+   ctx.beginPath();ctx.arc(ix,iy,18+17*wave,0,Math.PI*2);ctx.stroke()
+ }
+ if(ms>380&&ms<780)drawSweep(ctx,rect,(ms-380)/400,dark,tone)
+ for(const p of sparks){
+   const t=(ms-p.delay)/360
+   if(t<=0||t>=1)continue
+   ctx.fillStyle=p.color;ctx.globalAlpha=.86*Math.sin(Math.PI*t)
+   drawStar(ctx,p.x+t*p.dx,p.y-p.dy*t*(2-t),3.6-2*t,t)
+ }
+ ctx.restore()
 }
 function startInsertFx(ids){
  const results=$('results')
@@ -242,15 +320,18 @@ function startInsertFx(ids){
    if(animation.animationName==='appear')animation.finish()
  }
  const bottom=document.querySelector('nav').getBoundingClientRect().top
- const first=nodes[0].getBoundingClientRect()
- if(first.top<0||first.bottom>bottom)nodes[0].scrollIntoView({block:'center',behavior:'instant'})
+ const first=nodes[0].getBoundingClientRect(),last=nodes[nodes.length-1].getBoundingClientRect()
+ // Keep a compact batch above the navigation bar, including intervening day headers.
+ if(nodes.length>1&&last.bottom-first.top<=bottom-16&&(first.top<0||last.bottom>bottom)){
+   window.scrollBy({top:first.top<0?first.top-8:last.bottom-bottom+8,behavior:'instant'})
+ }else if(first.top<0||first.bottom>bottom)nodes[0].scrollIntoView({block:'center',behavior:'instant'})
  const targets=nodes.map(row=>({row,rect:row.getBoundingClientRect()}))
    .filter(({rect})=>rect.top<bottom&&rect.bottom>0)
  if(!targets.length)return
- const left=Math.max(0,Math.min(...targets.map(t=>t.rect.left))-16)
- const right=Math.min(innerWidth,Math.max(...targets.map(t=>t.rect.right))+16)
- const top=Math.max(0,targets[0].rect.top-48)
- const end=Math.min(innerHeight,targets[targets.length-1].rect.bottom+48)
+ const left=Math.max(0,Math.min(...targets.map(t=>t.rect.left))-20)
+ const right=Math.min(innerWidth,Math.max(...targets.map(t=>t.rect.right))+20)
+ const top=Math.max(0,targets[0].rect.top-64)
+ const end=Math.min(innerHeight,targets[targets.length-1].rect.bottom+64)
  const canvas=document.createElement('canvas'),dpr=Math.min(devicePixelRatio||1,2)
  canvas.className='fxCanvas';canvas.setAttribute('aria-hidden','true')
  canvas.style.cssText='left:'+left+'px;top:'+top+'px;width:'+(right-left)+'px;height:'+(end-top)+'px'
@@ -258,7 +339,7 @@ function startInsertFx(ids){
  const ctx=canvas.getContext('2d')
  if(!ctx){canvas.width=canvas.height=0;return}
  ctx.scale(dpr,dpr);ctx.translate(-left,-top)
- for(const t of targets)t.particles=expenseCloud(t.row,t.rect)
+ for(const t of targets)t.cloud=expenseCloud(t.row,t.rect)
  document.body.append(canvas)
  let frame=0
  const initialY=scrollY,start=performance.now()
@@ -291,17 +372,17 @@ function startInsertFx(ids){
  const ease=x=>1-Math.pow(1-Math.max(0,Math.min(1,x)),3)
  function tick(now){
    const elapsed=now-start
-   if(elapsed>=830+130*(targets.length-1)){cleanup();return}
+   if(elapsed>=insertDuration+insertStagger*(targets.length-1)){cleanup();return}
    ctx.clearRect(left,top,right-left,end-top)
    let missing=0
    targets.forEach((target,i)=>{
-     const {row,rect}=target,ms=elapsed-i*130
-     const slot=ease(ms/240),reveal=ease((ms-340)/400)
+     const {row,rect}=target,ms=elapsed-i*insertStagger
+     const slot=ease(ms/240),reveal=ease((ms-380)/400)
      row.style.height=rect.height*slot+'px'
      missing+=rect.height*(1-slot)
      row.style.opacity=reveal
-     row.style.transform='scale('+(.96+.04*reveal)+')'
-     if(ms>0&&ms<760)drawExpense(ctx,target,ms)
+     row.style.transform='scale('+(.955+.045*reveal)+')'
+     if(ms>0&&ms<insertDuration)drawExpense(ctx,target,ms)
    })
    // Keep the document tall enough when centering a row near the bottom.
    results.style.paddingBottom=missing+'px'

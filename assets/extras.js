@@ -155,8 +155,9 @@ function dailyTrend(rows){
  }).join('')
  return '<section '+statAttrs('daily')+'><div class="row dailyHead"><h3>每日支出走势</h3><small>峰值 '+m+'月'+(peakIdx+1)+'日 · <span data-cents="'+peak+'">¥ '+fmtMoney(peak)+'</span></small></div><div class="dailyBars">'+bars+'</div><div class="dailyAxis"><span>'+m+'月1日</span><span>15日</span><span>'+totalDays+'日</span></div></section>'
 }
-function statsPanel(cats,counts,out,rows){
- const sorted=Object.entries(cats).sort((a,b)=>b[1]-a[1])
+const sortedCategories=cats=>Object.entries(cats).sort((a,b)=>b[1]-a[1])
+function expenseDonut(sorted,out,label){
+ const attrs=out?statAttrs('donut'):'class="box donutBox emptyDonut"'
  const r=48,circ=2*Math.PI*r,gap=sorted.length>1?2.6:0
  let offset=0
  const rings=sorted.map(([c,n])=>{
@@ -165,14 +166,18 @@ function statsPanel(cats,counts,out,rows){
    offset+=seg
    return circle
  }).join('')
- const top=sorted.slice(0,5).map(([c,n])=>'<div class="legendRow"><i class="swatch" style="background:'+catColor(c)+'"></i><span>'+escapeText(c)+'</span><b data-cents="'+n+'">¥ '+fmtMoney(n)+'</b></div>').join('')
+ const top=sorted.slice(0,5).map(([c,n])=>'<div class="legendRow"><i class="swatch" style="background:'+catColor(c)+'"></i><span>'+escapeText(c)+'</span><b data-cents="'+n+'">¥ '+fmtMoney(n)+'</b></div>').join('')||'<strong>今日暂无支出</strong><small>当前保持零消费</small>'
+ return '<section '+attrs+'><div class="donut"><svg viewBox="0 0 140 140" aria-hidden="true"><circle cx="70" cy="70" r="'+r+'" fill="none" stroke="var(--surface-soft)" stroke-width="18"/>'+rings+'</svg><div class="donutCenter"><small>'+label+'</small><b data-cents="'+out+'">¥'+fmtMoney(out)+'</b></div></div><div class="legend">'+top+'</div></section>'
+}
+function statsPanel(cats,counts,out,rows){
+ const sorted=sortedCategories(cats)
  const bars=sorted.map(([c,n])=>{
    const tone=catColor(c),cnt=counts[c]||0
    return '<div class="row"><h3 class="catTitle"><i class="swatch" style="background:'+tone+'"></i>'+escapeText(c)+' <small>实付 '+cnt+'笔 · <span data-pct="'+100*n/out+'">'+(100*n/out).toFixed(1)+'%</span></small></h3><b data-cents="'+n+'">¥ '+fmtMoney(n)+'</b></div><div class="bar"><div style="width:'+100*n/out+'%;--bar:'+tone+'"></div></div>'
  }).join('')
- return '<section '+statAttrs('donut')+'><div class="donut"><svg viewBox="0 0 140 140" aria-hidden="true"><circle cx="70" cy="70" r="'+r+'" fill="none" stroke="var(--surface-soft)" stroke-width="18"/>'+rings+'</svg><div class="donutCenter"><small>支出合计</small><b data-cents="'+out+'">¥'+fmtMoney(out)+'</b></div></div><div class="legend">'+top+'</div></section>'+dailyTrend(rows)+'<div '+statAttrs('bars')+'>'+bars+'</div>'
+ return expenseDonut(sorted,out,'支出合计')+dailyTrend(rows)+'<div '+statAttrs('bars')+'>'+bars+'</div>'
 }
-const APP_FALLBACK=['2.2.0',38,'cn.pingguo.ledger']
+const APP_FALLBACK=['2.3.0',39,'cn.pingguo.ledger']
 const APP_AUTHOR='Yukai Ping',APP_EMAIL='pingyukai@foxmail.com'
 let copyTimer
 function appMeta(){
