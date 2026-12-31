@@ -1,13 +1,13 @@
 function budgetCard(out){
  const key=day(month).slice(0,7),max=Ledger.budget(key)
  const ratio=max?out/max:0
- const color=ratio>=1?'#ed7155':ratio>=.8?'#e8a63b':'#48b6a0'
+ const color=max&&out>=max?'#ed7155':max&&out*5>=max*4?'#e8a63b':'#48b6a0'
  const level=Math.min(1,ratio)
- const percent=ratio>9.99?'999%+':Math.floor(100*ratio)+'%'
- const state=!max?'设置每月限额':ratio>1?'已超出 ¥ '+fmtMoney(out-max):ratio===1?'已达到限额':'还可用 ¥ '+fmtMoney(max-out)
+ const percent=max&&out>max*9.99?'999%+':Math.floor(max?out*100/max:0)+'%'
+ const state=!max?'设置每月限额':out>max?'已超出 ¥ '+fmtMoney(out-max):out===max?'已达到限额':'还可用 ¥ '+fmtMoney(max-out)
  const y=100-level*100
  const wave='<svg viewBox="0 0 100 100" aria-hidden="true"><g transform="translate(0 '+y+')"><path fill="'+color+'" opacity=".42" d="M-100 0 q25 -12 50 0t50 0t50 0t50 0t50 0t50 0v110h-300Z"/><path class="wave" fill="'+color+'" opacity=".72" d="M-100 3 q25 11 50 0t50 0t50 0t50 0t50 0t50 0v110h-300Z"/></g></svg>'
- return '<button class="gauge box" onclick="budgetDialog()"><div class="tank" style="border-color:'+color+'">'+wave+'<b>'+(max?percent:'＋')+'</b></div><div class="gaugeText"><small>'+(max?monthLabel()+'限额 ¥ '+fmtMoney(max):'每月预算')+'</small><h3 class="'+(ratio>=1?'state-over':ratio>=.8?'state-warn':'state-ok')+'">'+state+'</h3></div>'+chev('右')+'</button>'
+ return '<button class="gauge box" onclick="budgetDialog()"><div class="tank" style="border-color:'+color+'">'+wave+'<b>'+(max?percent:'＋')+'</b></div><div class="gaugeText"><small>'+(max?monthLabel()+'限额 ¥ '+fmtMoney(max):'每月预算')+'</small><h3 class="'+(max&&out>=max?'state-over':max&&out*5>=max*4?'state-warn':'state-ok')+'">'+state+'</h3></div>'+chev('右')+'</button>'
 }
 function budgetDialog(){
  const key=day(month).slice(0,7),max=Ledger.budget(key)
@@ -16,7 +16,16 @@ function budgetDialog(){
    '<label>适用范围<select id="scope"><option>每月默认限额</option><option>仅 '+key+'</option></select></label>'+
    '<p>水位按当月已入账支出计算。达到 80% 变为橙色，达到限额变为红色。单月设置优先。</p>'+
    '<p id="err"></p><div class="row"><button class="danger" onclick="applyCap(true)">取消限额</button><button class="primary" onclick="applyCap(false)">保存限额</button></div>'
- if(max)$('cap').value=money(max)
+ const [,def,has,own]=Ledger.budgetInfo?JSON.parse(Ledger.budgetInfo(key)):[max,max,false,0]
+ const scope=$('scope')
+ scope.selectedIndex=has?1:0
+ scope.onchange=()=>{
+   const value=scope.selectedIndex?(has?own:def):def
+   $('cap').value=value?money(value):''
+ }
+ scope.onchange()
+ $('err').insertAdjacentHTML('beforebegin','<p>当前使用：'+(has?'本月独立限额'+(own?'':'（不限额）'):def?'每月默认限额':'未设置')+' · 默认'+(def?' ¥ '+fmtMoney(def):'不限额')+'</p>'+(has?'<button class="link" id="inherit">恢复沿用默认</button>':''))
+ if(has)$('inherit').onclick=()=>{Ledger.clearMonthBudget(key);back();refresh();toast('已恢复沿用默认')}
  $('sheet').showModal();$('cap').focus()
 }
 function applyCap(clear){
@@ -65,11 +74,11 @@ function statsPanel(cats,counts,out,rows){
  const top=sorted.slice(0,5).map(([c,n])=>'<div class="legendRow"><i class="swatch" style="background:'+catColor(c)+'"></i><span>'+escapeText(c)+'</span><b>¥ '+fmtMoney(n)+'</b></div>').join('')
  const bars=sorted.map(([c,n])=>{
    const tone=catColor(c),cnt=counts[c]||0
-   return '<div class="row"><h3 class="catTitle"><i class="swatch" style="background:'+tone+'"></i>'+escapeText(c)+' <small>'+cnt+'笔 · '+(100*n/out).toFixed(1)+'%</small></h3><b>¥ '+fmtMoney(n)+'</b></div><div class="bar"><div style="width:'+100*n/out+'%;--bar:'+tone+'"></div></div>'
+   return '<div class="row"><h3 class="catTitle"><i class="swatch" style="background:'+tone+'"></i>'+escapeText(c)+' <small>实付 '+cnt+'笔 · '+(100*n/out).toFixed(1)+'%</small></h3><b>¥ '+fmtMoney(n)+'</b></div><div class="bar"><div style="width:'+100*n/out+'%;--bar:'+tone+'"></div></div>'
  }).join('')
  return '<section class="box donutBox"><div class="donut"><svg viewBox="0 0 140 140" aria-hidden="true"><circle cx="70" cy="70" r="'+r+'" fill="none" stroke="var(--surface-soft)" stroke-width="18"/>'+rings+'</svg><div class="donutCenter"><small>支出合计</small><b>¥'+fmtMoney(out)+'</b></div></div><div class="legend">'+top+'</div></section>'+dailyTrend(rows)+'<div class="box">'+bars+'</div>'
 }
-const APP_FALLBACK=['1.9.2',35,'cn.pingguo.ledger']
+const APP_FALLBACK=['2.0.0',36,'cn.pingguo.ledger']
 const APP_AUTHOR='Yukai Ping',APP_EMAIL='pingyukai@foxmail.com'
 let copyTimer
 function appMeta(){
@@ -81,9 +90,26 @@ function appMeta(){
 }
 function exportCard(){
  const total=Ledger.totalBills?Ledger.totalBills():0
- return '<section class="box" id="exportBox"><div class="row"><h3>导出账本（CSV）</h3><span class="pill neutral">'+(total?'共 '+total+' 笔':'暂无记录')+'</span></div>'+
-   '<p>将全部已入账收支导出为 UTF-8 CSV 完整账单（含日期、时间、收支类型、金额、分类、渠道、备注与记录时间），兼容 Excel / WPS。</p>'+
-   '<button class="primary wide" id="exportCsv" onclick="exportLedger()">'+icon('导出')+'导出完整 CSV</button></section>'
+ return '<section class="box" id="exportBox"><div class="row"><h3>数据备份与恢复（CSV）</h3><span class="pill neutral">'+(total?'共 '+total+' 笔':'暂无记录')+'</span></div>'+
+   '<p>导出全部已入账收支与置顶状态。导入支持 UTF-8 或 GB18030，兼容 Excel / WPS，最多 20 MB、10 万笔。</p>'+
+   '<div class="csvActions"><button class="primary" id="exportCsv" onclick="exportLedger()">导出完整 CSV</button><button id="importCsv" onclick="Ledger.importCsv()">导入历史 CSV</button></div></section>'
+}
+function previewCsv(b){
+ const sheet=$('sheet')
+ if(sheet.open){Ledger.finishCsv(b.id,false);toast('请关闭当前弹窗后重新导入');return}
+ const blocked=b.errors>0||!b.add
+ $('form').innerHTML='<section class="csvPreview"><h3>导入预览</h3><p>'+escapeText(b.name)+' · CSV v'+b.version+' · '+b.encoding+'</p>'+
+   '<b>共 '+b.total+' 笔 · 可新增 '+b.add+' 笔</b><p>重复跳过 '+b.duplicates+' · 冲突跳过 '+b.conflicts+' · 格式错误 '+b.errors+'</p>'+
+   (b.add?'<p>新增支出 ¥ '+fmtMoney(b.out)+' · 收入 ¥ '+fmtMoney(b.in)+'<br>0 元 '+b.zero+' 笔 · 置顶 '+b.pins+' 笔<br>'+day(new Date(b.start))+' 至 '+day(new Date(b.end))+'</p>':'')+
+   (b.future?'<strong>含未来账单 '+b.future+' 笔</strong>':'')+
+   (b.issues.length?'<ul>'+b.issues.map(v=>'<li>'+escapeText(v)+'</li>').join('')+'</ul>':'')+
+   (b.errors?'<strong>请先修正报错行，再重新导入。</strong>':'')+
+   '<div class="row"><button onclick="back()">取消</button><button class="primary" id="confirmCsv" '+(blocked?'disabled':'')+'>确认导入 '+b.add+' 笔</button></div></section>'
+ let confirm=false
+ $('confirmCsv').onclick=()=>{if(!blocked){confirm=true;back()}}
+ sheet.addEventListener('close',()=>Ledger.finishCsv(b.id,confirm),{once:true})
+ sheet.dataset.dismiss='backdrop'
+ sheet.showModal()
 }
 function exportLedger(){
  if(Ledger.exportCsv)Ledger.exportCsv()

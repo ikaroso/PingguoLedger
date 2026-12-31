@@ -10,7 +10,7 @@ with sync_playwright() as driver:
       revision:()=>String(window.rev||0),setSensorActive:v=>{window.sensor=v;window.sensorChanges=(window.sensorChanges||0)+1},inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['1.9.2',35,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['2.0.0',36,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length,size:Array.from(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).slice(16,24))};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
@@ -21,6 +21,7 @@ with sync_playwright() as driver:
       save:(id,n,c,s,t)=>{data=data.filter(x=>x[0]!=id);data.push([id||++seq,n,c,s,'手动',t]);return true},
       remove:id=>{data=data.filter(x=>x[0]!=id);return true}}""")
     page.set_default_timeout(3000)
+    page.clock.set_fixed_time('2026-12-30T12:00:00+08:00')
     page.goto((Path(__file__).resolve().parents[1]/'assets/index.html').as_uri())
     page.wait_for_timeout(350)
     page.screenshot(path='out/home.png')
@@ -91,6 +92,8 @@ with sync_playwright() as driver:
     assert not page.inner_text('#suggestion').strip()
     assert '根据备注自动分类' not in page.inner_text('#form')
     page.screenshot(path='out/add-clean.png')
+    assert page.locator('#cats button').all_text_contents()=='餐饮 交通 购物 居家 服饰 食品 个护 通讯 娱乐 医疗 学习 其他'.split()
+    assert not page.locator('.cardSheen').count()
     page.fill('#note','200 山姆')
     assert page.input_value('#value')=='200'
     assert '购物' in page.inner_text('#suggestion')
@@ -111,6 +114,8 @@ with sync_playwright() as driver:
     page.wait_for_timeout(220)
     hold()
     page.tap('#delete')
+    assert page.inner_text('#delete')=='确认删除' and page.locator('.bill').count()==1
+    page.tap('#delete')
     page.wait_for_selector('.empty')
     assert '0.00' in page.inner_text('.total')
     page.click('#auto')
@@ -119,7 +124,7 @@ with sync_playwright() as driver:
     page.click('#home')
     page.click('#settings')
     assert page.inner_text('main')==settings_page and page.is_visible('#settings.active')
-    titles=['通知识别','悬浮窗权限','后台弹出界面','开机自启动','付款成功页识别','通知提醒兜底','入账方式','付款弹窗时间','首页月卡 3D 视差流光','首页月卡时段天色','微震动触感反馈','模拟付款测试','识别诊断','导出账本（CSV）','识别范围','关于苹果小账本']
+    titles=['通知识别','悬浮窗权限','后台弹出界面','开机自启动','付款成功页识别','通知提醒兜底','入账方式','付款弹窗时间','首页月卡 3D 视差','首页月卡时段天色','微震动触感反馈','模拟付款测试','识别诊断','数据备份与恢复（CSV）','识别范围','关于苹果小账本']
     offsets=[settings_page.index(t) for t in titles]
     assert offsets==sorted(offsets)
     page.screenshot(path='out/settings-top.png')
@@ -141,16 +146,34 @@ with sync_playwright() as driver:
     page.locator('#exportBox').scroll_into_view_if_needed()
     page.click('#exportCsv')
     assert page.evaluate('window.exported')==1
+    page.evaluate('''()=>{
+      window.preview={id:'batch',name:'<b>账本</b>.csv',version:2,encoding:'UTF-8',total:4,add:1,duplicates:1,
+        conflicts:1,errors:1,issues:['第 3 行 · 日期无效'],out:200,income:0,pins:1,zero:0,future:1,start:0,end:1000}
+      Ledger.importCsv=()=>previewCsv(preview)
+      Ledger.finishCsv=(id,ok)=>window.finished=[id,ok]
+    }''')
     assert '已导出 0 笔记录到 CSV' in page.inner_text('#toast')
     page.wait_for_timeout(150)
     page.screenshot(path='out/settings-export.png')
+    page.click('#importCsv')
+    assert page.is_disabled('#confirmCsv') and '第 3 行' in page.inner_text('.csvPreview')
+    assert '<b>账本</b>' in page.inner_text('.csvPreview')
+    page.evaluate('back()')
+    page.wait_for_timeout(100)
+    assert page.evaluate("window.finished && !finished[1]")
+    page.evaluate('preview.errors=0;preview.total=3')
+    page.click('#importCsv')
+    assert '确认导入 1 笔' in page.inner_text('#confirmCsv')
+    page.click('#confirmCsv')
+    page.wait_for_timeout(100)
+    assert page.evaluate("finished[0]==='batch' && finished[1]")
     page.locator('#aboutBtn').scroll_into_view_if_needed()
     page.wait_for_timeout(150)
     page.screenshot(path='out/settings-about-btn.png')
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','1.9.2','Build 35','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','2.0.0','Build 36','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -221,7 +244,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v1.9.2' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v2.0.0' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -396,7 +419,7 @@ with sync_playwright() as driver:
     assert page.evaluate('hero.isConnected && window.queries===1')
     page.wait_for_selector('.labBanner')
     lab_text=page.inner_text('main')
-    for expected in ('实验性统计功能','预算燃尽与月底预测','近 6 个月趋势与环比','桑基流向图','大额 Top 5 与二八占比','拿铁因子','消费习惯与生活结构','恩格尔系数','常去商户 / 备注聚合榜','固定开支雷达与异常体检','房租','离线账单总结海报'):
+    for expected in ('实验性统计功能','预算燃尽与月底预测','近 6 个月趋势与环比','桑基流向图','大额 Top 5 集中度','拿铁因子','消费习惯与生活结构','恩格尔系数','常去商户 / 备注聚合榜','固定开支雷达与异常体检','房租','离线账单总结海报'):
         assert expected in lab_text, expected
     page.screenshot(path='out/lab-top.png')
     # Interactive Sankey click
@@ -475,9 +498,99 @@ with sync_playwright() as driver:
     page.mouse.down()
     page.wait_for_timeout(650)
     page.mouse.up()
-    assert '删除这笔支出？' in page.inner_text('.removal')
+    assert '置顶到顶部' in page.inner_text('.removal')
     page.click('#keep')
     assert page.evaluate('window.haptics>0')
+    page.evaluate('''()=>{
+      const t=+new Date(2026,11,1,12,30,59,789)
+      window.sampleRows=[[1,-29,'食品','苹果','<b>渠道</b>',t,0],[2,0,'服饰','外套','手动',t,0],[3,0,'个护','理发','手动',t,0]]
+      Ledger.rows=(s,e)=>JSON.stringify(sampleRows.filter(r=>s<=r[5]&&r[5]<e))
+      Ledger.save=(id,n,c,note,time)=>{window.saved=[c,time];return true}
+      Ledger.pin=(id,on)=>{sampleRows.find(r=>r[0]===id)[6]=on?100+id:0;return true}
+      window.def=200;window.own=100
+      Ledger.budget=()=>own??def
+      Ledger.budgetInfo=()=>JSON.stringify([own??def,def,own!==null,own??0])
+      Ledger.setBudget=(k,n,d)=>{if(d)def=n;else own=n}
+      Ledger.clearMonthBudget=()=>own=null
+      go(0)
+    }''')
+    assert '29%' in page.inner_text('.tank')
+    assert page.evaluate("budgetCard(58).includes('58%')")
+    page.click('.gauge')
+    assert '当前使用：本月独立限额' in page.inner_text('#form')
+    page.select_option('#scope',index=0)
+    page.fill('#cap','3')
+    page.get_by_text('保存限额').click()
+    assert page.evaluate('def===300&&Ledger.budget()===100')
+    page.click('.gauge')
+    page.click('#inherit')
+    assert page.evaluate('Ledger.budget()===300')
+    page.click('.bill[data-id="1"]')
+    page.get_by_text("通讯",exact=True).click()
+    page.click('#form .primary')
+    assert page.evaluate("saved[0]==='通讯'&&saved[1]===sampleRows[0][5]")
+    def actions(i):
+        target=page.locator(f'.bill[data-id="{i}"]')
+        target.hover()
+        page.mouse.down()
+        page.wait_for_timeout(640)
+        page.mouse.up()
+        page.wait_for_selector('#pin')
+    actions(1)
+    assert '<b>渠道</b>' in page.inner_text('.removal')
+    page.click('#pin')
+    actions(2)
+    page.click('#pin')
+    assert page.evaluate("Array.from(document.querySelectorAll('.pinned .bill'),b=>b.dataset.id)")==['2','1']
+    assert '另有置顶 · 支出 0.29' in page.inner_text('.day') and page.locator('.bill').count()==3
+    page.fill('#search','苹果')
+    page.wait_for_timeout(180)
+    assert page.locator('.bill').count()==1 and '0.29' in page.inner_text('.total')
+    actions(1)
+    assert '取消置顶' in page.inner_text('#pin')
+    page.click('#pin')
+    assert not page.locator('.pinned').count()
+    page.evaluate("query='';renderRows()")
+    for amount in [0,10000]:
+        page.evaluate('n=>{sampleRows[1][1]=n;refresh()}',amount)
+        assert page.inner_text('.day').endswith('另有置顶')
+    page.evaluate('sampleRows[1][1]=0')
+    page.evaluate('''()=>{
+      sampleRows.push([7,200,'工资','','手动',+new Date(2026,11,1)],[4,-100,'餐饮','早餐','手动',+new Date(2026,11,2)],
+        [5,-129,'购物','外套','手动',+new Date(2026,11,31)],
+        [6,-129,'其他','以前','手动',+new Date(2026,10,2)])
+      own=258;window.rev++;statsView=2;go(1)
+    }''')
+    text=page.inner_text('main')
+    assert '同期环比' in text and '+0.0%' in text and '恩格尔系数 50.0%' in text
+    assert page.locator('.labKpi',has_text='整月储蓄率').locator('b.state-over').inner_text()=='-29.0%'
+    assert '结余 −¥ 0.58' in text
+    page.clock.set_fixed_time('2026-12-31T12:00:00+08:00')
+    page.evaluate('refresh()')
+    assert '整月环比' in page.inner_text('main') and '+100.0%' in page.inner_text('main')
+    assert '结余 −¥ 0.58' in page.inner_text('main')
+    page.clock.set_fixed_time('2026-12-30T12:00:00+08:00')
+    page.evaluate('refresh()')
+    assert '预算已用尽' in text and '已超限额' not in text and page.evaluate('labCache.posterData.engel')=='50.0%'
+    assert page.evaluate('''()=>{
+      const items=[6,11].map(m=>[1,-10000,'居家','断月','手动',+new Date(2026,m,1)])
+      const months=Array.from({length:6},(_,i)=>({key:monthKeyOf(shift(i-5)),cats:{}}))
+      return labRadarCard(items,[],months).includes('0 项</b>固定支出')
+    }''')
+    page.click('#sv1')
+    page.evaluate('sampleRows[1][5]=+new Date(2026,11,4);refresh();selectHeatDay("2026-12-04")')
+    assert '零消费日 ✓' in page.inner_text('#heatDetail') and '外套' in page.inner_text('#heatDetail')
+    assert page.evaluate("""()=>{
+      const now=new Date(),make=(d,n)=>[d,-n,'食品','旧分类','导入',+new Date(2026,11,d)]
+      const list=[make(26,36400),make(27,36400),make(28,36400),make(29,36400),make(31,999999)]
+      Ledger.rows=(a,b)=>JSON.stringify(list.filter(r=>r[5]>=a&&r[5]<b))
+      refresh()
+      const stats=document.querySelectorAll('.miniStat b')
+      return stats[1].textContent==='1 天'&&stats[2].textContent==='¥ 4.00'&&
+        document.querySelector('.lv4[data-day="2026-12-31"]')!==null
+    }""")
+    page.evaluate("month=new Date(2027,0,1);refresh()")
+    assert '未开始' in page.inner_text('.insightStats') and '0 天' in page.inner_text('.miniStat.state-ok, .miniStat .state-ok')
     assert not errors, errors
     print('UI tests passed')
     browser.close()

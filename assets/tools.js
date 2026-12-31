@@ -14,24 +14,32 @@ function renderRows(){
    $('results').innerHTML=query?'<div class="box empty">'+monthLabel()+'没有匹配的记录</div>':emptyBox(monthLabel()+'还没有记录','点下方「记一笔」，记下第一笔收支')
    return
  }
- const groups=new Map()
- let html=''
- for(const r of found.slice(0,limit)){
+ const groups=new Map(),pinned=[],ordinary=[],pinDays=new Map()
+ for(const r of found){
+   if(!(r[6]>0)){ordinary.push(r);continue}
+   pinned.push(r)
+   const key=day(new Date(r[5]))
+   pinDays.set(key,(pinDays.get(key)||0)-Math.min(0,r[1]))
+ }
+ pinned.sort((a,b)=>b[6]-a[6]||b[5]-a[5]||b[0]-a[0])
+ function bill([id,n,c,note,src,t,pin]){
+   const tone=catColor(c)
+   return '<button class="bill" data-id="'+id+'" onclick="edit('+id+')"><i class="ic" style="--ic-bg:'+tone+'22;--ic-fg:'+tone+'">'+icon(c)+'</i><span>'+escapeText(note||c)+'<small>'+(pin?'📌 '+shortStamp(t):time(new Date(t)))+' · '+escapeText(src)+(note?' · '+escapeText(c):'')+'</small></span><b class="'+(n>0?'income':'')+'">'+(n>0?'+':n<0?'−':'')+fmtMoney(n)+'</b></button>'
+ }
+ let html=pinned.length?'<section class="pinned box list"><h3>📌 已置顶 · '+pinned.length+' 笔</h3>'+pinned.map(bill).join('')+'</section>':''
+ for(const r of ordinary.slice(0,limit)){
    const k=day(new Date(r[5]))
    if(!groups.has(k))groups.set(k,[])
    groups.get(k).push(r)
  }
  for(const [k,list] of groups){
-   const sum=list.reduce((s,r)=>s+Math.min(0,r[1]),0)
-   const partial=found.length>limit && k===day(new Date(found[limit][5]))
-   html+='<div class="row day">'+dayHeading(k)+'<span>'+(partial?'已显示部分 · ':query?'匹配项 · ':'')+'支出 '+fmtMoney(-sum)+'</span></div><div class="box list">'
-   for(const [id,n,c,note,src,t] of list){
-     const tone=catColor(c)
-     html+='<button class="bill" data-id="'+id+'" onclick="edit('+id+')"><i class="ic" style="--ic-bg:'+tone+'22;--ic-fg:'+tone+'">'+icon(c)+'</i><span>'+escapeText(note||c)+'<small>'+time(new Date(t))+' · '+src+(note?' · '+escapeText(c):'')+'</small></span><b class="'+(n>0?'income':'')+'">'+(n>0?'+':n<0?'−':'')+fmtMoney(n)+'</b></button>'
-   }
-   html+='</div>'
+   const sum=list.reduce((s,r)=>s-Math.min(0,r[1]),0)
+   const partial=ordinary.length>limit && k===day(new Date(ordinary[limit][5]))
+   const pinnedOut=pinDays.get(k)
+   const extra=pinnedOut===undefined?'':'<br>另有置顶'+(pinnedOut>0?' · 支出 '+fmtMoney(pinnedOut):'')
+   html+='<div class="row day">'+dayHeading(k)+'<span>'+(partial?'已显示部分 · ':query?'匹配项 · ':'')+'支出 '+fmtMoney(sum)+extra+'</span></div><div class="box list">'+list.map(bill).join('')+'</div>'
  }
- if(found.length>limit)html+='<button class="link more" onclick="limit+=50;renderRows()">加载更多 · 剩余 '+(found.length-limit)+' 笔</button>'
+ if(ordinary.length>limit)html+='<button class="link more" onclick="limit+=50;renderRows()">加载更多 · 剩余 '+(ordinary.length-limit)+' 笔</button>'
  $('results').innerHTML=html
 }
 const returnLink=()=>'<button class="link" onclick="go(2)">'+chev('左')+'自动记账</button>'
@@ -48,7 +56,7 @@ function runSample(){
  const c=$('channel').selectedIndex,m=$('mode').selectedIndex,val=$('sample').value.trim()
  const report=$('report')
  report.hidden=false
- if(!/^\d{1,7}(\.\d{1,2})?$/.test(val)||Number(val)<=0){report.textContent='请输入大于 0 的金额，最多两位小数';return}
+ if(!/^\d{1,7}(\.\d{1,2})?$/.test(val)){report.textContent='请输入非负金额，最多两位小数';return}
  const [n,reason,cat,prompt]=JSON.parse(Ledger.simulate(c,m,val))
  const popup=Ledger.prompts()&&(prompt||n&&Ledger.review())
  report.innerHTML='<small>模拟结果 · '+(c?'支付宝':'微信')+' · '+$('mode').value+'</small><h2>'+(n?'识别成功 · ¥ '+fmtMoney(n):prompt?'需要补记':'已跳过')+'</h2><p>'+(n?'预计分类为「'+cat+'」，未写入账本。':reason)+(popup?' 将按设置'+(Ledger.delay()?Ledger.delay()/1000+' 秒后':'立即')+'预览确认小窗。':'')+'</p>'

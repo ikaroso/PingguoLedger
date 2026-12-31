@@ -146,16 +146,16 @@ function heroScene(hourOverride){
 function fxOptions(){
  const c=fxCardOn(),h=fxHapticOn(),mode=skyMode()
  return '<section class="box groupCard">'+
-   '<button class="settingRow" id="toggleCardFx" onclick="toggleFx(\'fx_card\')"><i class="ic sm" style="--ic-bg:#135e4d22;--ic-fg:#135e4d">'+icon('星光')+'</i><span class="settingText"><h3>首页月卡 3D 视差流光</h3><small>倾斜手机时山峦太阳呈景深视差与柔光流转</small></span><span class="pill '+(c?'ok':'neutral')+'">'+(c?'已开启':'已关闭')+'</span></button>'+
+   '<button class="settingRow" id="toggleCardFx" onclick="toggleFx(\'fx_card\')"><i class="ic sm" style="--ic-bg:#135e4d22;--ic-fg:#135e4d">'+icon('星光')+'</i><span class="settingText"><h3>首页月卡 3D 视差</h3><small>倾斜手机时山峦太阳呈景深视差</small></span><span class="pill '+(c?'ok':'neutral')+'">'+(c?'已开启':'已关闭')+'</span></button>'+
    '<div class="skyRow"><div class="skyHead"><i class="ic sm" style="--ic-bg:#e58d5822;--ic-fg:#d9783e">'+icon('天色')+'</i><span class="settingText"><h3>首页月卡时段天色</h3><small>默认随时间在凌晨、早、中、下、傍晚、夜间自动变换</small></span></div>'+
    '<div class="skyChips">'+SKY_LIST.map(([k,n])=>'<button class="skyChip'+(mode===k?' active':'')+'" data-sky-opt="'+k+'" onclick="setSkyMode(\''+k+'\')">'+n+'</button>').join('')+'</div></div>'+
    '<button class="settingRow" id="toggleHaptic" onclick="toggleFx(\'fx_haptic\')"><i class="ic sm" style="--ic-bg:#8b6fc722;--ic-fg:#8b6fc7">'+icon('触感')+'</i><span class="settingText"><h3>微震动触感反馈</h3><small>切换页面、保存账单与交互操作时轻微触感</small></span><span class="pill '+(h?'ok':'neutral')+'">'+(h?'已开启':'已关闭')+'</span></button>'+
    '</section>'
 }
 
-// 1. 3D Parallax Hero Card & Specular Sheen
+// 1. 3D Parallax Hero Card
 let tiltTx=0,tiltTy=0,tiltCx=0,tiltCy=0,tiltRaf=0,sensorSeen=false
-let card=null,layers=[],sheen=null,cardVisible=false,sensorActive=false
+let card=null,layers=[],cardVisible=false,sensorActive=false
 const cardObserver=new IntersectionObserver(entries=>{
  for(const e of entries)if(e.target===card)cardVisible=e.isIntersecting&&e.intersectionRatio>0
  syncSensor()
@@ -164,7 +164,6 @@ function mountCard(){
  cardObserver.disconnect()
  card=document.querySelector('.card')
  layers=card?card.querySelectorAll('.pLayer'):[]
- sheen=card&&card.querySelector('.cardSheen')
  cardVisible=false
  if(card){
    const r=card.getBoundingClientRect()
@@ -192,7 +191,6 @@ function resetCardFx(){
  if(!card)return
  card.style.transform=''
  for(const g of layers)g.style.transform=''
- if(sheen)sheen.style.opacity='0'
 }
 function applyCardFx(){
  if(!sensorActive){tiltRaf=0;return}
@@ -202,11 +200,6 @@ function applyCardFx(){
  for(const g of layers){
    const d=Number(g.dataset.d||1)
    g.style.transform='translate3d('+(tiltCx*13*d).toFixed(2)+'px,'+(tiltCy*8*d).toFixed(2)+'px,0)'
- }
- if(sheen){
-   sheen.style.setProperty('--sx',(52+tiltCx*40).toFixed(1)+'%')
-   sheen.style.setProperty('--sy',(24-tiltCy*28).toFixed(1)+'%')
-   sheen.style.opacity=Math.min(1,0.28+Math.hypot(tiltCx,tiltCy)*0.72).toFixed(2)
  }
  if(Math.abs(tiltTx-tiltCx)+Math.abs(tiltTy-tiltCy)>0.004)tiltRaf=requestAnimationFrame(applyCardFx)
  else tiltRaf=0
@@ -247,10 +240,9 @@ function yearInsightsPanel(){
  for(const r of allRows){
    const [,n,,,,t]=r
    if(n>0){yearInc+=n;continue}
-   if(n===0)continue
    const spent=-n,d=new Date(t),k=day(d),h=d.getHours()
    yearOut+=spent
-   hourSum[h]+=spent;hourCnt[h]++
+   if(spent){hourSum[h]+=spent;hourCnt[h]++}
    if(!dayMap.has(k))dayMap.set(k,{out:0,items:[]})
    const entry=dayMap.get(k)
    entry.out+=spent;entry.items.push(r)
@@ -259,19 +251,20 @@ function yearInsightsPanel(){
  const now=new Date(),todayEnd=new Date(now.getFullYear(),now.getMonth(),now.getDate(),12,0,0)
  const yearLast=new Date(year,11,31,12,0,0)
  const capDate=year<now.getFullYear()?yearLast:year>now.getFullYear()?null:todayEnd
- let elapsedDays=0,zeroDays=0,curStreak=0,maxStreak=0
+ let pastOut=0,elapsedDays=0,zeroDays=0,curStreak=0,maxStreak=0
  if(capDate){
    for(let d=new Date(year,0,1,12,0,0);d<=capDate;d.setDate(d.getDate()+1)){
      elapsedDays++
-     if(!dayMap.has(day(d))){zeroDays++;if(++curStreak>maxStreak)maxStreak=curStreak}
-     else curStreak=0
+     const amount=(dayMap.get(day(d))||{}).out||0
+     if(amount){pastOut+=amount;curStreak=0}
+     else if(pastOut){zeroDays++;maxStreak=Math.max(maxStreak,++curStreak)}
    }
  }
- const spendDays=dayMap.size,avgDay=elapsedDays?Math.round(yearOut/elapsedDays):0
- const vals=[...dayMap.values()].map(v=>v.out).sort((a,b)=>a-b)
- const q=(p)=>vals.length?vals[Math.min(vals.length-1,Math.floor(vals.length*p))]:1
+ const vals=[...dayMap.values()].map(v=>v.out).filter(Boolean).sort((a,b)=>a-b)
+ const spendDays=vals.length,avgDay=elapsedDays?Math.round(pastOut/elapsedDays):0
+ const q=(p)=>vals.length?vals[Math.min(vals.length-1,Math.floor((vals.length-1)*p))]:1
  const t1=vals.length<4?peakOut*0.25:q(0.25),t2=vals.length<4?peakOut*0.55:q(0.55),t3=vals.length<4?peakOut*0.85:q(0.82)
- const level=v=>!v?0:v<=t1?1:v<=t2?2:v<=t3?3:4
+ const level=v=>!v?0:v===peakOut?4:v<=t1?1:v<=t2?2:v<=t3?3:4
 
  const defaultDay=peakKey||(year===now.getFullYear()?day(now):year+'-01-01')
  const jan1=new Date(year,0,1,12,0,0),startPad=(jan1.getDay()+6)%7
@@ -315,8 +308,8 @@ function yearInsightsPanel(){
 
  return '<section class="insightStats">'+
    '<div class="box miniStat"><small>'+year+'年总支出</small><b>¥ '+fmtMoney(yearOut)+'</b><small>共 '+spendDays+' 天有消费</small></div>'+
-   '<div class="box miniStat"><small>零消费最长连胜</small><b class="state-ok">'+maxStreak+' 天</b><small>零消费 '+zeroDays+' 天</small></div>'+
-   '<div class="box miniStat"><small>日均消费</small><b>¥ '+fmtMoney(avgDay)+'</b><small>'+(peakKey?'峰值 '+peakKey.slice(5).replace('-','/') :'暂无峰值')+'</small></div>'+
+   '<div class="box miniStat"><small>零消费最长连胜</small><b class="state-ok">'+maxStreak+' 天</b><small>首笔实付起 · 零消费 '+zeroDays+' 天</small></div>'+
+   '<div class="box miniStat"><small>日均消费</small><b>'+(elapsedDays?'¥ '+fmtMoney(avgDay):'—（未开始）')+'</b><small>'+(peakKey?'峰值 '+peakKey.slice(5).replace('-','/') :'暂无峰值')+'</small></div>'+
    '</section>'+
    '<section class="box heatBox"><div class="row"><h3>'+year+'年消费热力图</h3><div class="heatLegend"><small>少</small><i class="lv0"></i><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i><i class="lv4"></i><small>多</small></div></div>'+
    '<div class="heatOuter"><div class="heatWeeks"><span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span></div><div class="heatScroll" id="heatScroll"><div class="heatMonths" style="grid-template-columns:repeat('+totalCols+',13px)">'+monthBar+'</div><div class="heatGrid">'+cells.join('')+'</div></div></div>'+
@@ -341,8 +334,8 @@ function renderHeatDetail(k){
    const future=k>day(new Date())
    return '<div class="row"><b>'+dayHeading(k)+'</b><span class="pill '+(future?'neutral':'ok')+'">'+(future?'未到该日':'零消费日 ✓')+'</span></div>'
  }
- return '<div class="row"><b>'+dayHeading(k)+'</b><b>共支出 ¥ '+fmtMoney(entry.out)+'</b></div><div class="heatBills">'+
-   entry.items.slice(0,5).map(([id,n,c,note,src,t])=>'<button class="heatBill" onclick="edit('+id+')"><span>'+escapeText(note||c)+' <small>'+time(new Date(t))+' · '+escapeText(src)+'</small></span><b>−¥ '+fmtMoney(n)+'</b></button>').join('')+
+ return '<div class="row"><b>'+dayHeading(k)+'</b><b>'+(entry.out?'共支出 ¥ '+fmtMoney(entry.out):'零消费日 ✓')+'</b></div><div class="heatBills">'+
+   entry.items.slice(0,5).map(([id,n,c,note,src,t])=>'<button class="heatBill" onclick="edit('+id+')"><span>'+escapeText(note||c)+' <small>'+time(new Date(t))+' · '+escapeText(src)+'</small></span><b>'+(n?'−':'')+'¥ '+fmtMoney(n)+'</b></button>').join('')+
    (entry.items.length>5?'<small>另有 '+(entry.items.length-5)+' 笔，可在账本页查看完整明细</small>':'')+'</div>'
 }
 function selectHeatDay(k){

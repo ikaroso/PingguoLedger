@@ -22,13 +22,14 @@ function shortStamp(ts){
  return (d.getFullYear()!==now.getFullYear()?d.getFullYear()+'年':'')+(d.getMonth()+1)+'月'+d.getDate()+'日 '+time(d)
 }
 const escapeText=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
-const tones={
+const tones={__proto__:null,
  餐饮:'#df7f3c',交通:'#4688c7',购物:'#dc6672',居家:'#4b9b73',
+ 服饰:'#b35d98',食品:'#76a134',个护:'#cc5867',通讯:'#4973b9',
  娱乐:'#8b6fc7',医疗:'#3a9fa2',学习:'#c4922f',其他:'#738781',
  工资:'#279668',奖金:'#d48a2c',兼职:'#547fc2'
 }
 const catColor=c=>tones[c.split('·')[0]]||'#246d58'
-const paths={
+const paths={__proto__:null,
  待确认:'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20M12 6v6l4 2',
  账本:'M4 19V5Q4 3 6 3H20V21H6Q4 21 4 19T6 17H20 M9 8H15M9 12H12',
  统计:'M4 20V12H8V20Z M10 20V4H14V20Z M16 20V8H20V20Z',
@@ -54,6 +55,10 @@ const paths={
  交通:'M3 17V10L6 5H18L21 10V17Z M3 10H21M6 14H8M16 14H18M6 18V20M18 18V20',
  购物:'M4 8H20L21 21H3Z M8 10V6A4 4 0 0 1 16 6V10',
  居家:'M2 11L12 3L22 11M5 10V21H10V15H14V21H19V10',
+ 服饰:'M8 3Q12 9 16 3L22 7L19 12L17 11V21H7V11L5 12L2 7Z',
+ 食品:'M12 8C1 2 2 19 9 21L12 20L15 21C22 19 23 2 12 8ZM12 8Q11 2 17 2Q17 6 12 8',
+ 个护:'M7 9H17V21H7ZM10 9V6H14V9M12 6V3H17L19 5M10 14H14',
+ 通讯:'M5 9Q12 2 19 9M2 6Q12 -3 22 6M8 12Q12 8 16 12M12 15V22M9 22H15',
  娱乐:'M9 17V5L20 3V15M9 17a3 3 0 1 1 -3 -3H9M20 15a3 3 0 1 1 -3 -3H20',
  医疗:'M9 3H15V9H21V15H15V21H9V15H3V9H9Z',
  学习:'M3 4Q8 3 12 6Q16 3 21 4V19Q16 18 12 21Q8 18 3 19ZM12 6V21',
@@ -72,14 +77,17 @@ function jumpToday(){haptic(0);month=new Date();month.setDate(1);month.setHours(
 function setStatsView(v){haptic(0);statsView=v;refresh()}
 function go(n){if(tab!==n)haptic(0);limit=50;diagLimit=50;draftWait=null;draftClose=null;query='';tab=n;refresh();window.scrollTo(0,0)}
 function back(){if($('sheet').open){$('sheet').close();return true}if(tab){go(tab>=3&&tab!==5?2:0);return true}return false}
-let renderedState='',renderedRev='',resumePending=false
+let selectedMonth,renderedState='',renderedRev='',resumePending=false
 const revision=()=>Ledger.revision?Ledger.revision():''
 function updateStatus(){
+ if(selectedMonth&&selectedMonth.stamp===+month&&selectedMonth.zone!==new Date().getTimezoneOffset())
+   month=new Date(selectedMonth.year,selectedMonth.month,1)
+ selectedMonth={stamp:+month,year:month.getFullYear(),month:month.getMonth(),zone:new Date().getTimezoneOffset()}
  const rev=revision(),a=Ledger.enabled(0),b=Ledger.enabled(1),review=Ledger.review(),waiting=Ledger.inbox()
  $('auto').innerHTML='<i class="dot" style="background:'+(a||b?'#49ad77':'#ecaa5b')+'"></i>'+(a||b?(review?'逐笔确认':'自动记账已开'):'开启自动记账')+icon('设置')
  $('home').innerHTML=icon('账本')+'账本'
  if(waiting)$('home').innerHTML+='<span class="pendingBadge" aria-label="'+waiting+' 笔待确认">'+(waiting>99?'99+':waiting)+'</span>'
- return {a,b,waiting,rev,state:[a,b,review,day(new Date()),currentSkyKey()].join('|')}
+ return {a,b,waiting,rev,state:[a,b,review,day(new Date()),new Date().getTimezoneOffset(),currentSkyKey()].join('|')}
 }
 function syncResume(){
  const status=updateStatus()
@@ -130,7 +138,7 @@ function renderPage({a,b,waiting}){
  '<div class="noteItem"><i class="ic sm" style="--ic-bg:#4688c722;--ic-fg:#4688c7">'+icon('账本')+'</i><div><h3>完全离线</h3><p>无联网权限，不保存通知原文；账本仅存本机，卸载会清空，建议定期导出 CSV 备份。</p></div></div></div>'+
  aboutCard();return}
  rows=tab===1&&statsView===2?loadLab(renderedRev).monthRows:JSON.parse(Ledger.rows(+month,+shift(1)))
- let out=0,inc=0,cats={},counts={}
+ let out=0,inc=0,cats=Object.create(null),counts=Object.create(null)
  for(let r of rows){
  let [,n,c,,,t]=r
  if(n>0)inc+=n;else if(n<0){const parent=c.split('·')[0];out-=n;cats[parent]=(cats[parent]||0)-n;counts[parent]=(counts[parent]||0)+1}
@@ -138,7 +146,7 @@ function renderPage({a,b,waiting}){
  let options=''
  for(let i=-24;i<=12;i++){let d=shift(i);options+='<option value="'+i+'" '+(i===0?'selected':'')+'>'+d.getFullYear()+'年 '+(d.getMonth()+1)+'月</option>'}
  const mLabel=monthLabel(),scene=heroScene()
- let html='<section class="card" style="background:'+scene.theme.bg+';border-color:'+scene.theme.border+';box-shadow:0 10px 24px '+scene.theme.shadow+'">'+scene.svg+'<i class="cardSheen" aria-hidden="true"></i><div class="month"><button aria-label="上个月" onclick="move(-1)">'+chev('左')+'</button><select onchange="move(+this.value)">'+options+'</select><button aria-label="下个月" onclick="move(1)">'+chev('右')+'</button>'+(isThisMonth()?'':'<button class="todayPill" id="backToday" onclick="jumpToday()">回本月</button>')+'</div><small>'+mLabel+'支出</small><div class="total"><span>¥</span>'+fmtMoney(out)+'</div><div class="split"><div><small>收入</small><b>¥ '+fmtMoney(inc)+'</b></div><div><small>结余</small><b>'+signedYuan(inc-out)+'</b></div></div></section>'
+ let html='<section class="card" style="background:'+scene.theme.bg+';border-color:'+scene.theme.border+';box-shadow:0 10px 24px '+scene.theme.shadow+'">'+scene.svg+'<div class="month"><button aria-label="上个月" onclick="move(-1)">'+chev('左')+'</button><select onchange="move(+this.value)">'+options+'</select><button aria-label="下个月" onclick="move(1)">'+chev('右')+'</button>'+(isThisMonth()?'':'<button class="todayPill" id="backToday" onclick="jumpToday()">回本月</button>')+'</div><small>'+mLabel+'支出</small><div class="total"><span>¥</span>'+fmtMoney(out)+'</div><div class="split"><div><small>收入</small><b>¥ '+fmtMoney(inc)+'</b></div><div><small>结余</small><b>'+signedYuan(inc-out)+'</b></div></div></section>'
  if(tab===1){
  html+='<div class="tabs subTabs">'+['分类总览','全年洞察','实验统计'].map((name,i)=>
    '<button id="sv'+i+'" class="'+(statsView===i?'active':'')+'" onclick="setStatsView('+i+')">'+name+'</button>').join('')+'</div>'
@@ -161,16 +169,18 @@ function renderPage({a,b,waiting}){
  if(tab===1&&statsView===1)scrollHeatToSelected()
  if(tab===1&&statsView===2)mountPoster()
 }
-let current,sign,category,locked,autoAmount,memoCandidates=[]
+let origStamp,origInput,origNote,current,sign,category,locked,autoAmount,memoCandidates=[]
 function edit(id){
  if(id&&renderedRev!==revision())refresh()
  current=id?(rows.find(r=>r[0]===id)||(tab===1&&statsView===2&&labCache.byId&&labCache.byId.get(id))||
    (tab===1&&statsView===1&&yearCache.allRows.find(r=>r[0]===id))):null
  if(id&&!current){toast('未找到该记录');return}
  let now=new Date(),d=current?new Date(current[5]):day(now).slice(0,7)===day(month).slice(0,7)?now:new Date(+month+43200000)
- $('form').innerHTML='<div class="row"><div class="tabs"><button id="minus" onclick="choose(-1)">支出</button><button id="plus" onclick="choose(1)">收入</button></div><button onclick="back()">取消</button></div><div class="amount">¥<input inputmode="decimal" id="value" maxlength="10" placeholder="0.00"></div><label>备注<input maxlength="80" id="note" placeholder="商家或一句话，如 200 山姆"></label><div id="memoChips" class="memoChips"></div><div id="suggestion" class="row"></div><div class="grid" id="cats"></div><label>时间<input type="datetime-local" id="stamp"></label><p id="err"></p><div class="row">'+(id?'<button class="danger" id="delete" onclick="removeBill()">删除</button>':'')+'<button class="primary" onclick="save()">保存</button></div>'
+ $('form').innerHTML='<div class="row"><div class="tabs"><button id="minus" onclick="choose(-1)">支出</button><button id="plus" onclick="choose(1)">收入</button></div><button onclick="back()">取消</button></div><div class="amount">¥<input inputmode="decimal" id="value" maxlength="10" placeholder="0.00"></div><label>备注<textarea rows="1" maxlength="80" id="note" placeholder="商家或一句话，如 200 山姆"></textarea></label><div id="memoChips" class="memoChips"></div><div id="suggestion" class="row"></div><div class="grid" id="cats"></div><label>时间<input type="datetime-local" id="stamp"></label><p id="err"></p><div class="row">'+(id?'<button class="danger" id="delete" onclick="removeBill()">删除</button>':'')+'<button class="primary" onclick="save()">保存</button></div>'
  $('stamp').value=day(d)+'T'+time(d)
+ origStamp=current?current[5]:null;origInput=$('stamp').value
  if(current){$('value').value=money(Math.abs(current[1]));$('note').value=current[3]}
+ origNote=$('note').value
  autoAmount=false
  $('value').oninput=()=>{autoAmount=false}
  $('note').oninput=()=>infer(true)
@@ -207,7 +217,7 @@ function renderMemoChips(query){
  memoCandidates=list
  if(!list.length){box.innerHTML='';return}
  const noVal=!$('value').value.trim()
- box.innerHTML=list.map(([label,cat,cnt,avg],i)=>'<button type="button" class="memoChip" onclick="pickMemo('+i+')">'+escapeText(label)+(cnt>=2&&noVal?'<small>均¥'+Math.round(avg/100)+'</small>':'')+'</button>').join('')
+ box.innerHTML=list.map(([label,cat,cnt,avg],i)=>'<button type="button" class="memoChip" onclick="pickMemo('+i+')">'+escapeText(label)+(cnt>=2&&avg>0&&noVal?'<small>均¥'+(avg<100?money(avg):Math.round(avg/100))+'</small>':'')+'</button>').join('')
 }
 function pickMemo(idx){
  const item=memoCandidates[idx]
@@ -249,7 +259,7 @@ function choose(s,c){
  sign=s
  locked=!!c
  category=c||'其他'
- const list=s<0?['餐饮','交通','购物','居家','娱乐','医疗','学习','其他']:['工资','奖金','兼职','其他']
+ const list=s<0?['餐饮','交通','购物','居家','服饰','食品','个护','通讯','娱乐','医疗','学习','其他']:['工资','奖金','兼职','其他']
  $('minus').className=s<0?'active':'';$('plus').className=s>0?'active':''
  $('cats').innerHTML=list.map(k=>'<button style="--tone:'+catColor(k)+'" onclick="haptic(0);choose(sign,this.textContent)">'+icon(k)+k+'</button>').join('')
  infer(false)
@@ -265,22 +275,28 @@ function toast(msg,duration=1500){
  timer=setTimeout(()=>$('toast').style.display='none',duration)
 }
 function removeBill(){
- if($('delete').textContent==='删除'){$('delete').textContent='确认删除';return}
+ if($('delete').textContent==='删除'){$('delete').textContent='确认删除';$('delete').classList.add('armed');return}
  if(Ledger.remove(current[0])){
    back();refresh();toast('已删除')
  }else $('err').textContent='删除失败，请刷新后重试'
 }
-function confirmRemoval(id){
+function billActions(id){
  const row=rows.find(r=>r[0]===id)
  if(!row||$('sheet').open)return
  current=row
- const [,n,c,note,src,t]=row,d=new Date(t)
- $('form').innerHTML='<section class="removal"><h3>删除这笔'+(n>0?'收入':'支出')+'？</h3>'+
+ const [,n,c,note,src,t,pin]=row
+ $('form').innerHTML='<section class="removal"><h3>'+(n>0?'收入':'支出')+(pin?' <span class="pill ok">已置顶</span>':'')+'</h3>'+
    '<b>¥ '+fmtMoney(n)+'</b><div>'+escapeText(c)+(note?' · '+escapeText(note):'')+'</div>'+
-   '<p>'+shortStamp(t)+' · '+src+'<br>删除后无法恢复。</p><p id="err"></p>'+
+   '<p>'+shortStamp(t)+' · '+escapeText(src)+'</p><p id="err"></p>'+
+   '<button class="primary wide" id="pin" onclick="togglePin()">'+(pin?'取消置顶':'置顶到顶部')+'</button>'+
    '<div class="row"><button id="keep" autofocus onclick="back()">取消</button>'+
-   '<button id="delete" onclick="removeBill()">确认删除</button></div></section>'
+   '<button id="delete" onclick="removeBill()">删除</button></div></section>'
  $('sheet').showModal()
+}
+function togglePin(){
+ const on=!current[6]
+ if(!Ledger.pin(current[0],on)){$('err').textContent='置顶操作失败，请刷新后重试';return}
+ haptic(1);back();refresh();toast(on?'已置顶':'已取消置顶')
 }
 let press=null,blockClick=false
 function cancelPress(){
@@ -296,7 +312,7 @@ document.addEventListener('pointerdown',e=>{
  press={id:e.pointerId,x:e.clientX,y:e.clientY,timer:setTimeout(()=>{
    if(bill.isConnected&&!document.hidden){
      blockClick=true
-     confirmRemoval(Number(bill.dataset.id))
+     billActions(Number(bill.dataset.id))
    }
    cancelPress()
  },550)}
@@ -314,10 +330,10 @@ document.addEventListener('click',e=>{
  if(blockClick&&e.detail){e.preventDefault();e.stopImmediatePropagation();blockClick=false}
 },true)
 function save(){
- let val=$('value').value.trim(),t=new Date($('stamp').value)
+ let val=$('value').value.trim(),t=new Date(current&&$('stamp').value===origInput?origStamp:$('stamp').value)
  if(!/^\d{1,7}(\.\d{1,2})?$/.test(val)||(sign>0?Number(val)<=0:Number(val)<0)){$('err').textContent=sign>0?'请输入大于 0 的金额，最多两位小数':'请输入有效金额（支出支持 0 元留痕）';return}
- if(!isFinite(+t)||+t<0||t.getFullYear()<1970||t.getFullYear()>9999){$('err').textContent='请检查日期和时间';return}
- const cents=sign*toCents(val),memo=autoAmount?quickNote().memo:$('note').value.trim()
+ if(!isFinite(+t)||+t<0||+t>253402300799999||t.getFullYear()<1970||t.getFullYear()>9999){$('err').textContent='请检查日期和时间';return}
+ const cents=sign*toCents(val),memo=current&&$('note').value===origNote?current[3]:autoAmount?quickNote().memo:$('note').value.trim()
  if(Ledger.save(current?current[0]:0,cents,category,memo,+t)){
  month=new Date(t.getFullYear(),t.getMonth(),1);done(current?'修改成功':'记账成功',cents,memo||category)
  }else $('err').textContent='保存失败，请检查存储空间'

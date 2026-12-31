@@ -48,7 +48,7 @@ final class Inbox {
  static long match(SQLiteDatabase db,String table,String source,long stamp,long token,long cents,boolean known){
    String filter="source=? AND stamp BETWEEN ? AND ? AND (token=? OR token=0 OR ?='0') AND (cents=? OR known=0 OR ?='0')";
    String[] args={source,""+(stamp-10000),""+(stamp+10000),""+token,""+token,""+cents,known?"1":"0",""+stamp};
-   try(Cursor c=db.rawQuery("SELECT rowid FROM "+table+" WHERE "+filter+" ORDER BY known DESC,ABS(stamp-?) LIMIT 1",args)){
+   try(Cursor c=db.rawQuery("SELECT rowid FROM "+table+" WHERE "+filter+" ORDER BY known DESC,ABS(stamp-?),rowid ASC LIMIT 1",args)){
      return c.moveToFirst()?c.getLong(0):0;
    }
  }

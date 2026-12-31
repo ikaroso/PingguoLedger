@@ -10,8 +10,128 @@ public class Check {
    if(Rule.parse(s,page)!=want)throw new AssertionError(s);
    n++;
  }
- public static void main(String[] args){
+ static void expect(boolean ok){
+   if(!ok)throw new AssertionError();
+   n++;
+ }
+ static final class Store implements Csv.Existing{
+   java.util.List<Csv.Bill> saved=new java.util.ArrayList<>();
+   public Csv.Bill find(String uid){
+     for(Csv.Bill b:saved)if(uid.equals(b.uid))return b;
+     return null;
+   }
+   int queries;
+   public int count(Csv.Bill row){
+     queries++;
+     int k=0;
+     for(Csv.Bill b:saved)if(b.key().equals(row.key()))k++;
+     return k;
+   }
+ }
+ static Csv.Batch read(String text,String charset,Store store)throws Exception{
+   java.io.File file=java.io.File.createTempFile("ledger",".csv");
+   try{
+     Csv.copy(new java.io.ByteArrayInputStream(text.getBytes(charset)),file);
+     return Csv.read(file,store);
+   }finally{file.delete();}
+ }
+ static void limits()throws Exception{
+   java.io.File file=java.io.File.createTempFile("limit",".csv");
+   try{
+     try(java.io.RandomAccessFile f=new java.io.RandomAccessFile(file,"rw")){f.setLength(Csv.MAX_BYTES+1);}
+     try{Csv.read(file,new Store());throw new AssertionError();}
+     catch(java.io.IOException e){expect(e.getMessage().contains("20 MB"));}
+     try(java.io.Writer out=Csv.utf8(new java.io.FileOutputStream(file))){
+       out.write(Csv.LEGACY+"\n");
+       for(int i=0;i<=100000;i++)out.write("invalid\n");
+     }
+     try{Csv.read(file,new Store());throw new AssertionError();}
+     catch(java.io.IOException e){expect(e.getMessage().contains("100000"));}
+   }finally{file.delete();}
+ }
+ static void roundTrip()throws Exception{
+   limits();
+   Store db=new Store();
+   long time=1798620000789L;
+   String book=Csv.uuid(),uid=Csv.uuid();
+   java.text.SimpleDateFormat df=Csv.format("yyyy-MM-dd"),tf=Csv.format("HH:mm:ss"),ff=Csv.format("yyyy-MM-dd HH:mm:ss");
+   for(java.text.SimpleDateFormat fmt:new java.text.SimpleDateFormat[]{df,tf,ff})fmt.setTimeZone(java.util.TimeZone.getTimeZone("GMT+08:00"));
+   String h="\ufeff"+Csv.HEADER+"\r\n",memo="=1,\"引号\"\r\n下一行\n末行";
+   String a=Csv.row(1,-1280,"+自定·子项",memo,"@渠道",time,time+1000,time+22,book,uid,df,tf,ff);
+   String b=Csv.row(2,0,"个护","'=1","导入",time,0,0,book,Csv.uuid(),df,tf,ff);
+   String c=Csv.row(3,100,"工资","=1","手动",time,time,0,book,Csv.uuid(),df,tf,ff);
+   String all=h+a+"\r\n"+b+"\n"+c;
+   Csv.Batch batch=read(all,"UTF-8",db);
+   expect(batch.version==2&&batch.add.size()==3&&batch.total==3&&batch.errors==0&&batch.conflicts==0);
+   Csv.Bill r=batch.add.get(0);
+   expect(r.stamp==time&&r.created==time+1000&&r.pinned==time+22&&uid.equals(r.uid));
+   expect("+自定·子项".equals(r.category)&&memo.equals(r.note)&&"@渠道".equals(r.source));
+   expect("'=1".equals(batch.add.get(1).note)&&"=1".equals(batch.add.get(2).note));
+   expect(batch.pins==1&&batch.zero==1&&batch.in==100&&batch.out==1280);
+   batch=read(all+"\n"+a+"\n"+a.replace("引号","修改"),"UTF-8",db);
+   expect(batch.add.size()==3&&batch.duplicates==1&&batch.conflicts==1);
+   db.saved.addAll(batch.add);
+   expect(read(all,"UTF-8",db).duplicates==3);
+   expect(read(h+a.replace("引号","修改"),"UTF-8",db).conflicts==1);
+   db.saved.clear();
+   for(String bad:new String[]{a.replace("2026-12-30","2026-12-29"),a.replace("-1280,","-1281,"),a.replace("16:40:01","16:40:02"),a.replace("16:40:01","16:40"),
+       a.replace("12.80","13.00"),a.replace(",是,",",否,"),a.replace("'=1","=1")})
+     {Csv.Batch result=read(h+bad,"UTF-8",db);if(result.conflicts!=1)throw new AssertionError(bad+result.issues);n++;}
+   Csv.Batch many=read(h+String.join("\n",java.util.Collections.nCopies(12,a.replace("-1280,","-1281,"))),"UTF-8",db);
+   expect(many.conflicts==12&&many.issues.size()==10&&many.issues.get(9).contains("11 行"));
+   String old=Csv.LEGACY+"\n",row="1,2024/2/29,09:15,支出,\"¥1,200.50\",\"-1,200.50\",食品,食品,,买菜,2024/3/1 12:01:59";
+   for(String hour:new String[]{"9:15","9:15:00","09:15","09:15:00"}){
+     String legacy=row.replace("09:15",hour).replace("12:01:59","9:05:01")
+       .replace("食品,食品,,买菜"," 食品 , 食品·生鲜 , 微信 , 买菜 ");
+     for(String date:new String[]{"2024/2/29","2024-02-29"}){
+       batch=read(old+legacy.replace("2024/2/29",date),"UTF-8",db);
+       expect(batch.errors==0&&batch.add.size()==1);
+       Csv.Bill trimmed=batch.add.get(0);
+       expect(trimmed.category.equals("食品·生鲜")&&trimmed.source.equals("微信")&&trimmed.note.equals(" 买菜 "));
+     }
+   }
+   expect(read(old+row.replace("09:15","24:00"),"UTF-8",db).errors==1);
+   db.queries=0;
+   expect(read(old+row+"\n"+row,"UTF-8",db).add.size()==2&&db.queries==1);
+   batch=read(old+row,"GB18030",db);
+   expect(batch.encoding.equals("GB18030")&&batch.add.size()==1&&batch.version==1);
+   r=batch.add.get(0);
+   expect(r.cents==-120050&&r.source.equals("导入")&&r.created>r.stamp);
+   db.saved.add(r);r.stamp+=999;
+   String twice=old+row+"\n"+row;
+   batch=read(twice,"UTF-8",db);
+   expect(batch.add.size()==1&&batch.duplicates==1);
+   db.saved.addAll(batch.add);
+   expect(read(twice,"UTF-8",db).duplicates==2);
+   db.saved.clear();
+   expect(read(Csv.LEGACY+",置顶\n"+row+",true","UTF-8",db).pins==1);
+   expect(read(old+row.replace("食品,食品","其他,食品"),"UTF-8",db).conflicts==1);
+   for(String bad:new String[]{row.replace("/2/29","/2/30"),row.replace("2024/2","2023/2"),row.replace("支出","收入"),
+       row.replace("-1,200","1,200"),row.replace("\"¥1,200.50\"",""),row.replace("1,200","1,20"),
+       row.replace("食品,食品","食品,食品·01234567890"),row.replace(",,买菜",",12345678901234567,买菜"),
+       row.replace("买菜",new String(new char[81]).replace('\0','x')),row.replace("买菜","\"未闭合"),
+       "1,2024-02-29,10:20:30,收入,0,0,工资,工资,手动,,"})
+     expect(read(old+bad,"UTF-8",db).errors==1);
+ }
+ public static void main(String[] args)throws Exception{
+   roundTrip();
+   reminder("支付成功¥12,34元",0);
+   for(String key:new String[]{"优惠","立减","折扣","抵扣","满减","红包","积分"})
+     check("支付成功\n"+key+" ¥0.00\n¥12.80\n完成",true,1280);
+   expect("食品".equals(Rule.notification("支付宝","支付宝","淘宝免密支付成功¥12，买水果",false).category));
+   check("支付成功\n¥12,34元\n完成",true,0);
+   for(String key:new String[]{"支付","实付","扣款",""}){
+     Rule.Result result=Rule.inspect("支付成功\n"+key+" ¥0.00\n原价 ¥20.00\n完成",true);
+     expect(result.prompt&&!result.known()&&result.reason.contains("多个金额"));
+   }
+   expect(Rule.notification("支付宝","支付宝","淘宝免密支付成功¥12，商户：优衣库",false).category.equals("服饰"));
+
    for(String[] t:new String[][]{
+     {"超市买水果","食品"},{"淘宝买羽绒服","服饰"},{"迪卡侬买鞋","服饰"},{"Uniqlo","服饰"},
+     {"买菜","食品"},{"盒马鲜生","食品"},{"多多买菜","食品"},{"美团买菜","食品"},{"猪肉","食品"},
+     {"话费","通讯"},{"网盘会员","通讯"},{"中国移动","通讯"},{"iCloud","通讯"},
+     {"洗面奶","个护"},{"屈臣氏","个护"},{"理发","个护"},{"SEPHORA","个护"},
+     {"宠物美容","居家"},{"汽车美容","交通"},{"洗衣机","购物"},{"水果刀","购物"},{"水果茶","餐饮·饮品甜点"},{"鞋柜","购物"},
      {"医院停车费","交通"},{"电影院打车","交通"},{"咖啡机","购物"},{"买自行车头盔","购物"},
      {"羽毛球拍","购物"},{"京东买药","医疗"},{"诊所挂号","医疗"},{"顺丰速运","居家"},
      {"星巴克咖啡","餐饮·饮品甜点"},{"吃 Ｋ．Ｆ．Ｃ","餐饮·午餐"},{"肯得基","餐饮·午餐"},
@@ -19,7 +139,7 @@ public class Check {
      {"Starbuks","餐饮·饮品甜点"},{"starubcks","餐饮·饮品甜点"},{"净支出","其他"},
      {"starrbucks","餐饮·饮品甜点"},{"古怪商户","其他"},{"山上","其他"},
      {"买练习册","学习"},{"新东方教育","学习"},{"滴滴出行","交通"},{"地铁卡充值","交通"},
-     {"迪卡侬","购物"},{"迪士尼乐园","娱乐"},{"BiliBli","娱乐"},{"生日蛋糕","餐饮·饮品甜点"},
+     {"迪卡侬","服饰"},{"迪士尼乐园","娱乐"},{"BiliBli","娱乐"},{"生日蛋糕","餐饮·饮品甜点"},
      {"医院挂号费","医疗"},{"学术会议注册费","学习"},{"超市买充电头","购物"},{"共享单車","交通"},
      {"打羽毛球场地费","娱乐"},{"快递柜","居家"},{"MCDONALD'S","餐饮·午餐"}
    }){
@@ -48,7 +168,7 @@ public class Check {
    }
    for(String[] t:new String[][]{
      {"山姆","购物"},{"200 山姆","购物"},{"晚饭吃肯德基","餐饮·晚餐"},{"地铁","交通"},
-     {"瑞幸咖啡","餐饮·饮品甜点"},{"医院","医疗"},{"宽带","居家"},{"书店","学习"},
+     {"瑞幸咖啡","餐饮·饮品甜点"},{"医院","医疗"},{"宽带","通讯"},{"书店","学习"},
      {"看电影","娱乐"},{"吃 kFc","餐饮·晚餐"},{"不知道","其他"},{"中饭","餐饮·午餐"}
    }){
      if(!Smart.classify(t[0],19,false).equals(t[1]))throw new AssertionError(t[0]);
@@ -173,15 +293,15 @@ public class Check {
      tf.setTimeZone(java.util.TimeZone.getTimeZone("GMT+8"));
      ff.setTimeZone(java.util.TimeZone.getTimeZone("GMT+8"));
      long ts=1798620000000L;
-     out.write(Csv.row(1,-1280,"餐饮·晚餐","KFC, \"炸鸡\"","微信",ts,ts+1000,df,tf,ff));
+     out.write(Csv.row(1,-1280,"餐饮·晚餐","KFC, \"炸鸡\"","微信",ts,ts+1000,0,Csv.uuid(),Csv.uuid(),df,tf,ff));
      out.write("\r\n");
-     out.write(Csv.row(2,100000,"工资","","手动",ts,0,df,tf,ff));
+     out.write(Csv.row(2,100000,"工资","","手动",ts,0,0,Csv.uuid(),Csv.uuid(),df,tf,ff));
      out.write("\r\n");
      out.flush();
      String csv=new String(buf.toByteArray(),java.nio.charset.StandardCharsets.UTF_8);
      if(!csv.startsWith("\uFEFF"+Csv.HEADER+"\r\n"))throw new AssertionError("missing BOM/header");
-     if(!csv.contains("1,2026-12-30,16:40:00,支出,12.80,-12.80,餐饮,餐饮·晚餐,微信,\"KFC, \"\"炸鸡\"\"\",2026-12-30 16:40:01\r\n"))throw new AssertionError(csv);
-     if(!csv.contains("2,2026-12-30,16:40:00,收入,1000.00,1000.00,工资,工资,手动,,\r\n"))throw new AssertionError(csv);
+     if(!csv.contains("1,2026-12-30,16:40:00,支出,12.80,-12.80,餐饮,餐饮·晚餐,微信,\"KFC, \"\"炸鸡\"\"\",2026-12-30 16:40:01,否,2,"))throw new AssertionError(csv);
+     if(!csv.contains("2,2026-12-30,16:40:00,收入,1000.00,1000.00,工资,工资,手动,,,否,2,"))throw new AssertionError(csv);
      n+=4;
    }catch(java.io.IOException e){throw new AssertionError(e);}
    reminder("实付10元（免密支付）",1000);

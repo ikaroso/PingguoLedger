@@ -194,6 +194,10 @@ public class Home extends Activity implements SensorEventListener {
      return;
    }
    if(result!=RESULT_OK||data==null||data.getData()==null)return;
+   if(code==127){
+     new Thread(()->previewCsv(data.getData())).start();
+     return;
+   }
    if(code==124){
      android.net.Uri uri=data.getData();
      new Thread(()->{
@@ -244,11 +248,62 @@ public class Home extends Activity implements SensorEventListener {
    if(code==125)web.evaluateJavascript("window.syncResume && syncResume()",null);
  }
  protected void onDestroy(){
-   destroying=true;resumed=false;syncSensor();unregisterReceiver(powerChange);stopSound();
+   batch=null;destroying=true;resumed=false;syncSensor();unregisterReceiver(powerChange);stopSound();
    if(web.getParent() instanceof ViewGroup)((ViewGroup)web.getParent()).removeView(web);
    web.destroy();super.onDestroy();
  }
+ private volatile Csv.Batch batch;
+ private void previewCsv(android.net.Uri uri){
+   File file=null;
+   try{
+     String name="账本.csv";
+     String column=android.provider.OpenableColumns.DISPLAY_NAME;
+     try(android.database.Cursor c=getContentResolver().query(uri,new String[]{column},null,null,null)){
+       if(c!=null&&c.moveToFirst()&&!c.isNull(0))name=c.getString(0);
+     }catch(RuntimeException ignored){}
+     file=File.createTempFile("ledger_",".csv",getCacheDir());
+     try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
+       if(in==null)throw new java.io.IOException("无法读取文件");
+       Csv.copy(in,file);
+     }
+     Csv.Batch b=book.preview(file);
+     String json=new org.json.JSONObject().put("id",b.id).put("name",name).put("version",b.version)
+       .put("encoding",b.encoding).put("total",b.total).put("add",b.add.size()).put("duplicates",b.duplicates)
+       .put("conflicts",b.conflicts).put("errors",b.errors).put("issues",new org.json.JSONArray(b.issues))
+       .put("out",b.out).put("income",b.in).put("zero",b.zero).put("pins",b.pins).put("future",b.future)
+       .put("start",b.add.isEmpty()?0:b.start).put("end",b.end).toString();
+     runOnUiThread(()->{
+       if(isDestroyed()||isFinishing())return;
+       batch=b;
+       web.evaluateJavascript("previewCsv("+json+")",null);
+     });
+   }catch(Exception ex){
+     String reason=ex instanceof java.io.IOException?ex.getMessage():"请检查文件格式和访问权限";
+     runOnUiThread(()->Toast.makeText(this,"无法导入 CSV · "+reason,Toast.LENGTH_LONG).show());
+   }finally{if(file!=null)file.delete();}
+ }
  public class Bridge {
+   @JavascriptInterface public void importCsv(){runOnUiThread(()->{
+     Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
+       .putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(Intent.EXTRA_MIME_TYPES,new String[]{
+         "text/csv","text/comma-separated-values","text/plain","application/vnd.ms-excel"});
+     try{startActivityForResult(i,127);}catch(ActivityNotFoundException e){
+       Toast.makeText(Home.this,"未找到文件选择器",Toast.LENGTH_SHORT).show();
+     }
+   });}
+   @JavascriptInterface public void finishCsv(String id,boolean confirm){runOnUiThread(()->{
+     Csv.Batch b=batch;
+     if(b==null||!b.id.equals(id))return;
+     batch=null;
+     if(!confirm)return;
+     new Thread(()->{
+       String message;
+       try{message=book.restore(b)?"已导入 "+b.add.size()+" 笔":"账本已变更，请重新预览";}
+       catch(Exception ex){message="导入失败，未写入任何账单";}
+       String js="refresh();toast("+org.json.JSONObject.quote(message)+",3200)";
+       runOnUiThread(()->{if(!isDestroyed())web.evaluateJavascript(js,null);});
+     }).start();
+   });}
    @JavascriptInterface public boolean isDark(){return dark;}
    @JavascriptInterface public String revision(){return book.revision();}
    @JavascriptInterface public void setSensorActive(boolean active){
@@ -347,10 +402,19 @@ public class Home extends Activity implements SensorEventListener {
      android.content.SharedPreferences p=getSharedPreferences("budget",0);
      return p.getLong(key,p.getLong("default",0));
    }
+   @JavascriptInterface public boolean pin(long id,boolean on){return book.setPinned(id,on);}
+   @JavascriptInterface public String budgetInfo(String key){
+     SharedPreferences p=getSharedPreferences("budget",0);
+     long def=p.getLong("default",0);
+     return new org.json.JSONArray().put(p.getLong(key,def)).put(def).put(p.contains(key)).put(p.getLong(key,0)).toString();
+   }
+   @JavascriptInterface public void clearMonthBudget(String key){
+     if(key!=null&&key.matches("[0-9]{4}-[0-9]{2}"))getSharedPreferences("budget",0).edit().remove(key).apply();
+   }
    @JavascriptInterface public void setBudget(String key,long cents,boolean recurring){
      if(key==null||!key.matches("[0-9]{4}-[0-9]{2}")||cents<0||cents>999999999)return;
      android.content.SharedPreferences.Editor p=getSharedPreferences("budget",0).edit();
-     if(recurring)p.putLong("default",cents).remove(key);else p.putLong(key,cents);
+     if(recurring)p.putLong("default",cents);else p.putLong(key,cents);
      p.apply();
    }
    @JavascriptInterface public String suggest(String note,int hour,boolean income){

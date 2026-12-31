@@ -11,7 +11,7 @@ class Rule {
  static final Pattern reject=Pattern.compile("收款成功|已收款|收到|入账|退款|退回|失败|撤销|待支付|验证码|红包|转账|请求付款|测试消息");
  static final Pattern paid=Pattern.compile("支付成功|付款成功|已成功支付|成功付款|已付款|已支付|扣款成功|成功扣款|你已向.{1,35}付款|支出提醒|消费成功|支付凭证|免密支付|免密扣款|自动扣款|先享后付扣款|信用支付扣款|乘车扣款|已为您代扣");
  static final String num="([0-9]{1,7}(?:\\.[0-9]{1,2})?)";
- static final Pattern money=Pattern.compile("[¥￥]\\s*"+num+"(?![0-9.])|(?<![0-9.\\-])"+num+"\\s*元");
+ static final Pattern money=Pattern.compile("[¥￥]\\s*"+num+"(?![0-9.]|,\\d)|(?<![0-9.\\-])(?<!\\d,)"+num+"\\s*元");
  static final class Result {
    final long cents;
    final boolean prompt;
@@ -27,7 +27,7 @@ class Rule {
  }
  // Only a completed debit with its own amount may outrank unrelated text.
  private static final String debitNumber="([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})(\\.[0-9]{1,2})?";
- private static final String boundary="(?=[,。!;、()\\s]|$)";
+ private static final String boundary="(?=[。!;、()\\s]|,(?!\\d)|$)";
  private static final Pattern expense=Pattern.compile("^(?:你|您)有一笔\\s*"+debitNumber+"\\s*元的(?:免密|自动)?(?:支出|扣款|付款|消费)"+boundary);
  private static final Pattern labeled=Pattern.compile("^(?:(?:免密|自动)?(?:支付|付款|扣款)成功[,!。\\s]*)?(?:你|您)?(?:本次)?(?:已支出|实际支出|支出金额|实付金额|扣款金额|实付|支出)\\s*:?\\s*¥?\\s*"+debitNumber+"\\s*元?"+boundary);
  private static final Pattern direct=Pattern.compile("^(?:你|您)?(?:已支付|已付款|支付成功|付款成功|扣款成功|已成功支付|已自动扣款|已为您自动扣款|已为您代扣)\\s*:?\\s*¥?\\s*"+debitNumber+"\\s*元?"+boundary);
@@ -82,11 +82,14 @@ class Rule {
      return uncertain("有优惠，请确认实际支出");
    String amount=field.group(g1).replace(",","")+(field.group(g2)==null?"":field.group(g2));
    if(!validAmount.matcher(amount).matches())return new Result("支出金额无效");
-   String category=body.contains("淘宝")||body.contains("天猫")||body.contains("确认收货")?"购物":category(matched);
+   String category=category(matched);
    Matcher merchant=merchantField.matcher(body);
    if(merchant.find())category=category(merchant.group(1));
-   else if("其他".equals(category)&&!tail.isEmpty()&&!promoTail.matcher(tail).matches())
-     category=category(tail);
+   else if(("其他".equals(category)||"购物".equals(category))&&!tail.isEmpty()&&!promoTail.matcher(tail).matches()){
+     String specific=category(tail);
+     if(!"其他".equals(specific))category=specific;
+   }
+   if("其他".equals(category)&&(body.contains("淘宝")||body.contains("天猫")||body.contains("确认收货")))category="购物";
    BigDecimal val=new BigDecimal(amount);
    if(val.signum()==0)return new Result(0,"0 元支付，待核对",category,true);
    if(val.signum()<0)return new Result("支出金额无效");
@@ -135,11 +138,13 @@ class Rule {
    return uncertain(parsed.reason);
  }
  static long parse(String s,boolean page){return inspect(s,page).cents;}
+ private static final Pattern zeroPacket=Pattern.compile("红包(?=[ \\t:]*[¥￥]?[ \\t]*0(?:\\.0{1,2})?(?:元|\\s|$))");
+ private static final Pattern discountZero=Pattern.compile("(?:优惠|立减|折扣|抵扣|满减|红包|积分)(?:金额)?[ \\t:]*$");
  static Result inspect(String s,boolean page){
    if(s==null||s.length()>5000)return new Result("内容过长，已跳过");
    s=java.text.Normalizer.normalize(s,java.text.Normalizer.Form.NFKC);
    s=thousands.matcher(s).replaceAll("").trim();
-   if(reject.matcher(s).find()||contract.matcher(s).find())return new Result("包含退款、转账等排除词");
+   if(reject.matcher(s.contains("红包")?zeroPacket.matcher(s).replaceAll("优惠"):s).find()||contract.matcher(s).find())return new Result("包含退款、转账等排除词");
    if(!paid.matcher(s).find()&&!directedWx.matcher(s).matches())return new Result("缺少付款成功提示");
    if(page && !successTitle.matcher(s).find())return new Result("缺少独立的成功标题");
    if(page && !pageExit.matcher(s).matches())return new Result("未找到完成或返回入口");
@@ -148,10 +153,14 @@ class Rule {
    boolean seenZero=false;
    while(m.find()){
      long amount=new BigDecimal(m.group(1)!=null?m.group(1):m.group(2)).movePointRight(2).longValueExact();
-     if(amount==0){seenZero=true;continue;}
+     if(amount==0){
+       if(!discountZero.matcher(s).region(Math.max(0,m.start()-32),m.start()).find())seenZero=true;
+       continue;
+     }
      if(found!=0 && amount!=found)return new Result("存在多个金额，请手动核对");
      found=amount;
    }
+   if(found>0&&seenZero)return uncertain("存在多个金额，请手动核对");
    if(found>0)return new Result(found,"识别成功",category(s));
    if(seenZero)return new Result(0,"0 元支付，待核对",category(s),true);
    return new Result("未找到有效人民币金额");
@@ -170,12 +179,14 @@ class Rule {
  private static final Pattern[] words={
    Pattern.compile("餐|饭|咖啡|奶茶|面馆|外卖|小吃|烧烤"),
    Pattern.compile("地铁|公交|滴滴|打车|停车|加油|火车"),
+   Pattern.compile("服饰|衣服|鞋履"),Pattern.compile("食品|生鲜|买菜"),
+   Pattern.compile("个护|护肤"),Pattern.compile("通讯|宽带"),
    Pattern.compile("超市|商城|便利店|淘宝|京东"),
    Pattern.compile("房租|水费|电费|物业"),
    Pattern.compile("电影|游戏|娱乐"),
    Pattern.compile("药房|医院|门诊"),
    Pattern.compile("书店|课程|学费")};
- private static final String[] names={"餐饮","交通","购物","居家","娱乐","医疗","学习"};
+ private static final String[] names={"餐饮","交通","服饰","食品","个护","通讯","购物","居家","娱乐","医疗","学习"};
  static String category(String s){
    String guess=Smart.classify(s,-1,false);
    int dot=guess.indexOf('·');if(dot>=0)guess=guess.substring(0,dot);

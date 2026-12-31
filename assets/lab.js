@@ -33,15 +33,16 @@ function aggregateMemos(list,signFilter=-1){
 }
 function loadLab(rev){
  const curKey=monthKeyOf(month),year=month.getFullYear()
+ const zone=new Date().getTimezoneOffset()
  const needYear=labMemoScope==='year'||labPosterScope==='year'
- if(rev&&labCache.curKey===curKey&&labCache.year===year&&labCache.rev===rev){
+ if(rev&&labCache.zone===zone&&labCache.curKey===curKey&&labCache.year===year&&labCache.rev===rev){
    if(needYear)ensureYear()
    return labCache
  }
  const y0=+new Date(year,0,1),y1=+new Date(year+1,0,1),start=+shift(-5),end=+shift(1)
  const all=JSON.parse(Ledger.rows(needYear?Math.min(y0,start):start,needYear?y1:end))
  const rows6=needYear?all.filter(r=>r[5]>=start&&r[5]<end):all
- labCache={curKey,year,rev,y0,y1,rows6,monthRows:rows6.filter(r=>r[5]>=+month),
+ labCache={zone,curKey,year,rev,y0,y1,rows6,monthRows:rows6.filter(r=>r[5]>=+month),
    rowsYear:needYear?all.filter(r=>r[5]>=y0):null,byId:new Map(all.map(r=>[r[0],r]))}
  return labCache
 }
@@ -82,13 +83,20 @@ function labPanel(monthRows,out,inc){
  const bMap=new Map()
  for(let i=-5;i<=0;i++){
    const d=shift(i),k=monthKeyOf(d)
-   const b={key:k,label:(d.getMonth()+1)+'月',out:0,inc:0,cats:{}}
+   const b={key:k,label:(d.getMonth()+1)+'月',out:0,inc:0,cats:Object.create(null)}
    buckets.push(b);bMap.set(k,b)
  }
+ const partial=mode==='cur'&&elapsed<totalDays
+ const period=new Map([curKey,prevKey].map(k=>[k,{out:0,inc:0,cats:Object.create(null)}]))
  const prevDaily=new Array(new Date(y,m,0).getDate()).fill(0)
  for(const r of rows6){
    const [,n,c,,,t]=r,d=new Date(t),k=monthKeyOf(d),b=bMap.get(k)
    if(!b)continue
+   if(partial&&period.has(k)&&d.getDate()<=elapsed){
+     const sum=period.get(k),parent=c.split('·')[0]
+     if(n>0)sum.inc+=n
+     if(n<0){sum.out-=n;sum.cats[parent]=(sum.cats[parent]||0)-n}
+   }
    if(n>0)b.inc+=n
    else if(n<0){
      const spent=-n,p=c.split('·')[0]
@@ -96,11 +104,11 @@ function labPanel(monthRows,out,inc){
      if(k===prevKey){const di=d.getDate()-1;if(di>=0&&di<prevDaily.length)prevDaily[di]+=spent}
    }
  }
- const curB=bMap.get(curKey)||{out:0,inc:0,cats:{}},prevB=bMap.get(prevKey)||{out:0,inc:0,cats:{}}
+ const curB=bMap.get(curKey)||{out:0,inc:0,cats:Object.create(null)},prevB=bMap.get(prevKey)||{out:0,inc:0,cats:Object.create(null)}
 
  return '<div class="labBanner box"><div class="row"><span class="catTitle"><i class="ic sm" style="--ic-bg:#8b6fc722;--ic-fg:#8b6fc7">'+icon('实验')+'</i><span><b>实验性统计功能</b><small>全部纯本地离线运算 · 点击图表与条目可下钻查看</small></span></span><span class="pill labTag">LAB</span></div></div>'+
    labBurndownCard(monthRows,out,prevDaily,totalDays,elapsed,remaining,mode)+
-   labTrendCard(buckets,curB,prevB)+
+   (partial?labTrendCard(buckets,period.get(curKey),period.get(prevKey),elapsed):labTrendCard(buckets,curB,prevB,0))+
    labSankeyCard(monthRows,out,inc)+
    labBigLatteCard(monthRows,out)+
    labLifestyleCard(monthRows,out,y,m,elapsed)+
@@ -123,14 +131,14 @@ function labBurndownCard(monthRows,out,prevDaily,totalDays,elapsed,remaining,mod
  for(let i=0;i<totalDays;i++){prun+=prevDaily[i]||0;prevCum.push(prun)}
  const actualSoFar=elapsed>0?cum[elapsed-1]:0
  const forecastOut=mode==='cur'&&elapsed>0?Math.max(out,Math.round(actualSoFar/elapsed*totalDays)):out
- const prevTotal=prevDaily.reduce((s,v)=>s+v,0)
+ const prevTotal=prun,prevLabel=prevDaily.length>totalDays?'上月前 '+totalDays+' 天':'上月'
  const refMax=maxBudget>0?maxBudget:prevTotal
  const yMax=Math.max(100,refMax,forecastOut,out)*1.12
  const xAt=i=>totalDays>1?36+(i/(totalDays-1))*270:171
  const yAt=v=>116-(v/yMax)*98
 
  const refPts=maxBudget>0
-   ?'36,116 306,'+yAt(maxBudget).toFixed(1)
+   ?'36,'+yAt(maxBudget/totalDays).toFixed(1)+' 306,'+yAt(maxBudget).toFixed(1)
    :prevTotal>0?prevCum.map((v,i)=>xAt(i).toFixed(1)+','+yAt(v).toFixed(1)).join(' '):''
  const actLen=mode==='future'?0:elapsed
  const actPts=[]
@@ -141,7 +149,7 @@ function labBurndownCard(monthRows,out,prevDaily,totalDays,elapsed,remaining,mod
    ?'M'+xAt(elapsed-1).toFixed(1)+','+yAt(actualSoFar).toFixed(1)+' L306,'+yAt(forecastOut).toFixed(1):''
  const over=maxBudget>0&&forecastOut>maxBudget
  const strokeCol=over?'#e26e4e':'var(--green)'
- const tickFmt=v=>v>=1000000?(v/1000000).toFixed(1)+'万':v>=100000?(v/100000).toFixed(0)+'k':Math.round(v/100)
+ const tickFmt=v=>v>=1000000?(v/1000000).toFixed(1)+'万':v>=100000?(v/100000).toFixed(1).replace(/\.0$/,'')+'k':Math.round(v/100)
 
  let kpi1,kpi2,kpi3
  if(mode==='future'){
@@ -149,17 +157,17 @@ function labBurndownCard(monthRows,out,prevDaily,totalDays,elapsed,remaining,mod
    kpi2=['预算限额',maxBudget?'¥ '+fmtMoney(maxBudget):'未设置',maxBudget?'按月限额':'点首页水位可设']
    kpi3=['当月天数',totalDays+' 天','待开启']
  }else if(mode==='cur'){
-   kpi1=['预计月底支出','¥ '+fmtMoney(forecastOut),'已过 '+elapsed+'/'+totalDays+' 天']
+   kpi1=['预计月底支出','¥ '+fmtMoney(forecastOut),elapsed<=3?'月初样本少，仅供参考':'已过 '+elapsed+'/'+totalDays+' 天']
    if(maxBudget>0){
      const diff=maxBudget-forecastOut
      kpi2=[diff>=0?'预计结余':'预计超支',(diff>=0?'':'−')+'¥ '+fmtMoney(Math.abs(diff)),'限额 ¥ '+fmtMoney(maxBudget),diff>=0?'state-ok':'state-over']
      const remBudget=maxBudget-out
-     kpi3=remBudget<=0?['剩余额度','已超限额','超出 ¥ '+fmtMoney(-remBudget),'state-over']:
+     kpi3=remBudget===0?['剩余额度','预算已用尽','已达限额','state-warn']:remBudget<0?['剩余额度','已超限额','超出 ¥ '+fmtMoney(-remBudget),'state-over']:
        remaining>0?['剩余日均可用','¥ '+fmtMoney(Math.floor(remBudget/remaining)),'剩余 '+remaining+' 天','state-ok']:
        ['今日可用余额','¥ '+fmtMoney(remBudget),'本月最后一天','state-ok']
    }else{
      const diff=forecastOut-prevTotal
-     kpi2=['对比上月预估',prevTotal?(diff>=0?'+':'−')+'¥ '+fmtMoney(Math.abs(diff)):'无上月数据',prevTotal?'上月 ¥ '+fmtMoney(prevTotal):'下月可对比']
+     kpi2=['对比上月预估',prevTotal?(diff>=0?'+':'−')+'¥ '+fmtMoney(Math.abs(diff)):'无上月数据',prevTotal?prevLabel+' ¥ '+fmtMoney(prevTotal):'下月可对比']
      kpi3=['当前日均消费','¥ '+fmtMoney(Math.round(actualSoFar/elapsed)),'剩余 '+remaining+' 天']
    }
  }else{
@@ -169,13 +177,13 @@ function labBurndownCard(monthRows,out,prevDaily,totalDays,elapsed,remaining,mod
      kpi2=[diff>=0?'预算结余':'超出预算','¥ '+fmtMoney(Math.abs(diff)),'限额 ¥ '+fmtMoney(maxBudget),diff>=0?'state-ok':'state-over']
    }else{
      const diff=out-prevTotal
-     kpi2=['对比上月',prevTotal?(diff>=0?'+':'−')+'¥ '+fmtMoney(Math.abs(diff)):'无上月数据',prevTotal?'上月 ¥ '+fmtMoney(prevTotal):'—']
+     kpi2=['对比上月',prevTotal?(diff>=0?'+':'−')+'¥ '+fmtMoney(Math.abs(diff)):'无上月数据',prevTotal?prevLabel+' ¥ '+fmtMoney(prevTotal):'—']
    }
    kpi3=['当月日均','¥ '+fmtMoney(Math.round(out/totalDays)),'已完成周期']
  }
  const kpiHtml=[kpi1,kpi2,kpi3].map(([t,v,s,cls])=>'<div class="labKpi"><small>'+t+'</small><b class="'+(cls||'')+'">'+v+'</b><small>'+s+'</small></div>').join('')
 
- return '<section class="box labCard"><div class="row"><h3>预算燃尽与月底预测</h3><span class="pill '+(over?'warn':'ok')+'">'+(maxBudget?(over?'节奏偏快':'节奏可控'):prevTotal?'对比上月曲线':'未设预算')+'</span></div>'+
+ return '<section class="box labCard"><div class="row"><h3>预算燃尽与月底预测</h3><span class="pill '+(over?'warn':'ok')+'">'+(maxBudget?(mode==='past'?(over?'已超预算':'预算内'):mode==='future'?'未开始':over?'节奏偏快':'节奏可控'):prevTotal?'对比上月曲线':'未设预算')+'</span></div>'+
    '<svg class="labSvg" viewBox="0 0 320 140" aria-hidden="true">'+
    '<line x1="36" y1="18" x2="306" y2="18" stroke="var(--line-soft)" stroke-dasharray="3 3"/>'+
    '<line x1="36" y1="67" x2="306" y2="67" stroke="var(--line-soft)" stroke-dasharray="3 3"/>'+
@@ -190,14 +198,15 @@ function labBurndownCard(monthRows,out,prevDaily,totalDays,elapsed,remaining,mod
    (actLen?'<circle cx="'+xAt(actLen-1).toFixed(1)+'" cy="'+yAt(cum[actLen-1]).toFixed(1)+'" r="4" fill="'+strokeCol+'" stroke="var(--surface)" stroke-width="1.8"/>':'')+
    '<text x="36" y="133" class="labAxis">1日</text><text x="171" y="133" text-anchor="middle" class="labAxis">15日</text><text x="306" y="133" text-anchor="end" class="labAxis">'+totalDays+'日</text>'+
    '</svg>'+
-   '<div class="labLegend"><span><i style="background:'+strokeCol+'"></i>实际累计</span>'+(projPath?'<span><i class="dash" style="border-color:'+strokeCol+'"></i>月底预测</span>':'')+(refPts?'<span><i class="dash" style="border-color:var(--sub)"></i>'+(maxBudget?'匀速预算线':'上月累计')+'</span>':'')+'</div>'+
+   '<div class="labLegend"><span><i style="background:'+strokeCol+'"></i>实际累计</span>'+(projPath?'<span><i class="dash" style="border-color:'+strokeCol+'"></i>月底预测</span>':'')+(refPts?'<span><i class="dash" style="border-color:var(--sub)"></i>'+(maxBudget?'匀速预算线':prevLabel+'累计')+'</span>':'')+'</div>'+
    '<div class="labKpiRow">'+kpiHtml+'</div></section>'
 }
 
 // 2. 6-Month Cashflow Trend, Savings Rate & Category MoM
-function labTrendCard(buckets,curB,prevB){
+function labTrendCard(buckets,curB,prevB,elapsed){
  const maxBar=Math.max(100,...buckets.map(b=>Math.max(b.out,b.inc)))
- const activeOut=buckets.filter(b=>b.out>0)
+ const complete=buckets.filter(b=>b.key<monthKeyOf(new Date())&&b.out>0)
+ const activeOut=complete.length?complete:[curB]
  const avgOut=activeOut.length?Math.round(activeOut.reduce((s,b)=>s+b.out,0)/activeOut.length):0
  const avgY=112-(avgOut/maxBar)*90
  const bars=buckets.map((b,i)=>{
@@ -210,7 +219,10 @@ function labTrendCard(buckets,curB,prevB){
      '<text x="'+cx+'" y="128" text-anchor="middle" class="labAxis'+(isCur?' bold':'')+'">'+b.label+'</text>'
  }).join('')
 
- const saveRate=curB.inc>0?((curB.inc-curB.out)/curB.inc*100).toFixed(1)+'%':'未记收入'
+ // Only comparisons use partial periods. Balance follows the monthly card.
+ const full=buckets[buckets.length-1],balance=full.inc-full.out
+ const saveRate=full.inc>0?(balance/full.inc*100).toFixed(1)+'%':'未记收入'
+ const rateClass=full.inc>0?(balance<0?'state-over':'state-ok'):''
  const momDelta=curB.out-prevB.out
  const momText=prevB.out>0?(momDelta>=0?'+':'')+(momDelta/prevB.out*100).toFixed(1)+'%':curB.out>0?'新增支出':'持平'
  const allCats=new Set([...Object.keys(curB.cats),...Object.keys(prevB.cats)])
@@ -220,22 +232,22 @@ function labTrendCard(buckets,curB,prevB){
  }).filter(x=>x.diff!==0).sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)).slice(0,5)
 
  const moverHtml=movers.length
-   ?'<div class="labSubTitle">分类环比变化（对比上月）</div><div class="labMoverList">'+movers.map(x=>{
+   ?'<div class="labSubTitle">分类环比变化（对比上月'+(elapsed?'同期':'')+'）</div><div class="labMoverList">'+movers.map(x=>{
      const up=x.diff>0,pct=x.prev>0?(up?'+':'')+(x.diff/x.prev*100).toFixed(0)+'%':'新增'
      return '<div class="row labMover"><span class="catTitle"><i class="swatch" style="background:'+catColor(x.c)+'"></i>'+escapeText(x.c)+' <small>¥'+fmtMoney(x.cur)+'</small></span><span class="pill '+(up?'err':'ok')+'">'+(up?'↑ +':'↓ −')+'¥'+fmtMoney(Math.abs(x.diff))+' ('+pct+')</span></div>'
    }).join('')+'</div>'
    :'<small class="labMuted">对比上月暂无分类变动</small>'
 
- return '<section class="box labCard"><div class="row"><h3>近 6 个月趋势与环比</h3><span class="pill neutral">储蓄率 '+saveRate+'</span></div>'+
+ return '<section class="box labCard"><div class="row"><h3>近 6 个月趋势与环比</h3><span class="pill neutral">整月储蓄率 '+saveRate+'</span></div>'+
    '<svg class="labSvg" viewBox="0 0 320 136" aria-hidden="true">'+
    '<line x1="22" y1="112" x2="306" y2="112" stroke="var(--line)"/>'+
    (avgOut?'<line x1="22" y1="'+avgY.toFixed(1)+'" x2="306" y2="'+avgY.toFixed(1)+'" stroke="#e5a63e" stroke-width="1.2" stroke-dasharray="4 3" opacity=".85"/>':'')+
    bars+'</svg>'+
    '<div class="labLegend"><span><i style="background:#46b68c"></i>收入</span><span><i style="background:#135e4d"></i>支出（橙色为当前月）</span>'+(avgOut?'<span><i class="dash" style="border-color:#e5a63e"></i>均支 ¥'+fmtMoney(avgOut)+'</span>':'')+'</div>'+
    '<div class="labKpiRow">'+
-   '<div class="labKpi"><small>本月环比</small><b class="'+(momDelta>0?'state-over':'state-ok')+'">'+momText+'</b><small>'+(momDelta>=0?'多花 ':'少花 ')+'¥'+fmtMoney(Math.abs(momDelta))+'</small></div>'+
-   '<div class="labKpi"><small>近'+Math.max(1,activeOut.length)+'月均支</small><b>¥ '+fmtMoney(avgOut)+'</b><small>有支出月份均值</small></div>'+
-   '<div class="labKpi"><small>本月储蓄率</small><b class="'+(curB.inc>0&&curB.inc>=curB.out?'state-ok':'')+'">'+saveRate+'</b><small>结余 '+signedYuan(curB.inc-curB.out)+'</small></div>'+
+   '<div class="labKpi"><small>'+(elapsed?'同期环比 · 1–'+elapsed+'日':'整月环比')+'</small><b class="'+(momDelta>0?'state-over':'state-ok')+'">'+momText+'</b><small>'+(momDelta>=0?'多花 ':'少花 ')+'¥'+fmtMoney(Math.abs(momDelta))+'</small></div>'+
+   '<div class="labKpi"><small>近'+Math.max(1,activeOut.length)+'月均支</small><b>¥ '+fmtMoney(avgOut)+'</b><small>'+(complete.length?'已完结且有支出':'所选月支出')+'</small></div>'+
+   '<div class="labKpi"><small>整月储蓄率</small><b class="'+rateClass+'">'+saveRate+'</b><small>结余 '+signedYuan(balance)+'</small></div>'+
    '</div>'+moverHtml+'</section>'
 }
 
@@ -244,14 +256,14 @@ function labSankeyCard(monthRows,out,inc){
  const pool=Math.max(out,inc)
  labCache.sankeyNodes=[]
  if(!pool)return '<section id="sankey" class="box labCard"><h3>钱去哪了 · 桑基流向图</h3><small class="labMuted">'+monthLabel()+'暂无收支流水，记账后自动生成资金流向图</small></section>'
- const incMap={},expMap={}
+ const incMap=Object.create(null),expMap=Object.create(null)
  for(const [,n,c] of monthRows){
    const p=c.split('·')[0]
    if(n>0)incMap[p]=(incMap[p]||0)+n
    else if(n<0)expMap[p]=(expMap[p]||0)-n
  }
  const leftList=Object.entries(incMap).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({id:'L_'+k,side:'L',name:k,val:v,color:catColor(k)}))
- if(out>inc)leftList.push({id:'L_reserve',side:'L',name:'动用结余',val:out-inc,color:'#8a9b95'})
+ if(out>inc)leftList.push({id:'L_reserve',side:'L',name:'资金缺口/其他来源',val:out-inc,color:'#8a9b95'})
  const expSorted=Object.entries(expMap).sort((a,b)=>b[1]-a[1])
  const rightList=expSorted.slice(0,5).map(([k,v])=>({id:'R_'+k,side:'R',name:k,val:v,color:catColor(k)}))
  if(expSorted.length>5){
@@ -325,11 +337,11 @@ function labBigLatteCard(monthRows,out){
  const small=exps.filter(r=>-r[1]<=labLatteCap)
  const smallSum=small.reduce((s,r)=>s-r[1],0)
  const smallPct=(100*smallSum/out).toFixed(1)
- const smallCats={}
+ const smallCats=Object.create(null)
  for(const [,n,c] of small){const p=c.split('·')[0];smallCats[p]=(smallCats[p]||0)-n}
  const topSmallCat=Object.entries(smallCats).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>k+' ¥'+fmtMoney(v)).join(' · ')
 
- return '<section id="latte" class="box labCard"><div class="row"><h3>大额 Top 5 与二八占比</h3><span class="pill warn">占 '+top5Pct+'%</span></div>'+
+ return '<section id="latte" class="box labCard"><div class="row"><h3>大额 Top 5 集中度</h3><span class="pill warn">占 '+top5Pct+'%</span></div>'+
    '<p>前 '+top5.length+' 笔大额支出合计 <b>¥ '+fmtMoney(top5Sum)+'</b>，占'+monthLabel()+'总支出的 '+top5Pct+'%。</p>'+
    '<div class="labList">'+top5.map(([id,n,c,note,src,t],idx)=>'<button class="heatBill" onclick="edit('+id+')"><span class="catTitle"><em class="rankNum">'+(idx+1)+'</em><i class="swatch" style="background:'+catColor(c)+'"></i><span>'+escapeText(note||c)+' <small>'+shortStamp(t)+' · '+escapeText(src)+'</small></span></span><b>−¥ '+fmtMoney(n)+'</b></button>').join('')+'</div>'+
    '<div class="labDivider"></div>'+
@@ -345,8 +357,8 @@ function setLatteCap(v){haptic(0);labLatteCap=v;updateLabCard('latte')}
 // 5. Lifestyle Breakdown: Dining Subcats, Weekday/Weekend, Channels, Essential vs Discretionary & Engel
 function labLifestyleCard(monthRows,out,y,m,elapsed){
  if(!out)return ''
- const dining={},wkSum=new Array(7).fill(0),chMap={}
- let needOut=0,wantOut=0,diningOut=0,wdOut=0,weOut=0
+ const dining=Object.create(null),wkSum=new Array(7).fill(0),chMap=Object.create(null)
+ let needOut=0,wantOut=0,diningOut=0,foodOut=0,wdOut=0,weOut=0
  for(const [,n,c,,src,t] of monthRows){
    if(n>=0)continue
    const spent=-n,parent=c.split('·')[0],sub=c.includes('·')?c.split('·')[1]:''
@@ -355,16 +367,17 @@ function labLifestyleCard(monthRows,out,y,m,elapsed){
      const dk=sub||'常规餐饮'
      dining[dk]=(dining[dk]||0)+spent
    }
-   const isWant=parent==='购物'||parent==='娱乐'||parent==='其他'||sub==='饮品甜点'||sub==='夜宵'
+   if(parent==='食品')foodOut+=spent
+   const isWant=['购物','娱乐','服饰','其他'].includes(parent)||parent==='餐饮'&&['饮品甜点','夜宵'].includes(sub)
    if(isWant)wantOut+=spent;else needOut+=spent
    const wd=(new Date(t).getDay()+6)%7
    wkSum[wd]+=spent
-   if(wd<5)wdOut+=spent;else weOut+=spent
+   if(!elapsed||new Date(t).getDate()<=elapsed){if(wd<5)wdOut+=spent;else weOut+=spent}
    const ch=chMap[src]||{sum:0,cnt:0};ch.sum+=spent;ch.cnt++;chMap[src]=ch
  }
  // Exact calendar weekday/weekend count up to elapsed day
  let wdDays=0,weDays=0
- const limDays=Math.max(1,elapsed)
+ const limDays=elapsed||new Date(y,m+1,0).getDate()
  for(let d=1;d<=limDays;d++){
    const dayOfW=(new Date(y,m,d).getDay()+6)%7
    if(dayOfW<5)wdDays++;else weDays++
@@ -376,16 +389,16 @@ function labLifestyleCard(monthRows,out,y,m,elapsed){
  const diningHtml=diningOut?'<div class="labSubTitle">餐饮结构下钻（合计 ¥ '+fmtMoney(diningOut)+'）</div>'+
    Object.entries(dining).sort((a,b)=>b[1]-a[1]).map(([k,v])=>'<div class="row labTinyRow"><span>'+escapeText(k)+'</span><b>¥ '+fmtMoney(v)+' <small>'+(100*v/diningOut).toFixed(0)+'%</small></b></div><div class="bar thin"><div style="width:'+(100*v/diningOut).toFixed(1)+'%;--bar:#df7f3c"></div></div>').join(''):''
 
- const chColors={微信:'#2ca568',支付宝:'#2e82d8',手动:'#8b6fc7'}
+ const chColors={__proto__:null,微信:'#2ca568',支付宝:'#2e82d8',手动:'#8b6fc7'}
  const chList=Object.entries(chMap).sort((a,b)=>b[1].sum-a[1].sum)
  const chBar=chList.map(([k,v])=>'<i style="width:'+(100*v.sum/out).toFixed(1)+'%;background:'+(chColors[k]||'#738781')+'"></i>').join('')
  const chRows=chList.map(([k,v])=>'<div class="row labTinyRow"><span class="catTitle"><i class="swatch" style="background:'+(chColors[k]||'#738781')+'"></i>'+escapeText(k)+' <small>'+v.cnt+'笔 · 均 ¥'+fmtMoney(Math.round(v.sum/v.cnt))+'</small></span><b>¥ '+fmtMoney(v.sum)+' ('+(100*v.sum/out).toFixed(0)+'%)</b></div>').join('')
 
- const engel=(100*diningOut/out).toFixed(1),needPct=(100*needOut/out).toFixed(1),wantPct=(100*wantOut/out).toFixed(1)
+ const engel=(100*(diningOut+foodOut)/out).toFixed(1),needPct=(100*needOut/out).toFixed(1),wantPct=(100*wantOut/out).toFixed(1)
  const ratioNote=wdAvg&&weAvg?(weAvg>=wdAvg?'周末日均是工作日的 '+(weAvg/wdAvg).toFixed(1)+' 倍':'工作日日均是周末的 '+(wdAvg/weAvg).toFixed(1)+' 倍'):'继续记账解锁完整对比'
 
  return '<section class="box labCard"><div class="row"><h3>消费习惯与生活结构</h3><span class="pill neutral">恩格尔系数 '+engel+'%</span></div>'+
-   '<div class="labSubTitle">刚需 vs 弹性消费</div>'+
+   '<div class="labSubTitle">刚需 vs 弹性消费 · 恩格尔按餐饮+食品计算</div>'+
    '<div class="stackBar"><i style="width:'+needPct+'%;background:#2d8a68"></i><i style="width:'+wantPct+'%;background:#e59445"></i></div>'+
    '<div class="row labTinyRow"><span class="catTitle"><i class="swatch" style="background:#2d8a68"></i>刚需 '+needPct+'% (¥'+fmtMoney(needOut)+')</span><span class="catTitle"><i class="swatch" style="background:#e59445"></i>弹性 '+wantPct+'% (¥'+fmtMoney(wantOut)+')</span></div>'+
    diningHtml+
@@ -432,10 +445,10 @@ function pickMerchant(idx){
 // 7. Recurring Fixed Expenses Radar & Anomaly Checkup
 function labRadarCard(rows6,monthRows,buckets,curKey){
  // Recurring detection by normalized memo across distinct months
- const byMemo=new Map()
+ const byMemo=new Map(),now=new Date(),thisKey=monthKeyOf(now)
  for(const r of rows6){
    const [,n,c,note,,t]=r
-   if(n>=0)continue
+   if(n>=0||t>+now)continue
    const raw=String(note||'').trim(),key=normMemo(raw)
    if(!key)continue
    const mk=monthKeyOf(new Date(t))
@@ -447,9 +460,14 @@ function labRadarCard(rows6,monthRows,buckets,curKey){
  const recurring=[]
  for(const g of byMemo.values()){
    if(g.months.size<2)continue
-   const vals=[...g.months.values()]
+   const positions=buckets.map((b,i)=>g.months.has(b.key)?i:-1).filter(i=>i>=0)
+   const last=positions[positions.length-1]
+   const consecutive=last>=buckets.length-2&&last-positions[0]+1===positions.length
+   const vals=[...g.months].filter(([k])=>k!==thisKey).map(([,v])=>v)
    const minV=Math.min(...vals),maxV=Math.max(...vals),avgV=Math.round(vals.reduce((s,v)=>s+v,0)/vals.length)
-   const steady=maxV*100<=minV*115&&Math.max(...g.counts.values())<=2
+   const current=g.months.get(thisKey)||0
+   const enough=vals.length>=2||Math.max(current,minV)*100<=Math.min(current,minV)*115
+   const steady=consecutive&&enough&&maxV*100<=minV*115&&Math.max(...g.counts.values())<=2
    if(steady||g.months.size>=3){
      recurring.push({label:g.label,cat:g.cat,months:g.months.size,avg:avgV,steady})
    }
@@ -459,11 +477,12 @@ function labRadarCard(rows6,monthRows,buckets,curKey){
  const fixedMonthly=fixed.reduce((s,x)=>s+x.avg,0)
 
  const renderList=list=>'<div class="labList">'+
-   list.slice(0,6).map(x=>'<div class="row labTinyRow"><span class="catTitle"><i class="swatch" style="background:'+catColor(x.cat)+'"></i>'+escapeText(x.label)+' <small>'+x.months+'个月</small></span><b>约 ¥'+fmtMoney(x.avg)+'/月</b></div>').join('')+'</div>'
+   list.slice(0,6).map(x=>'<div class="row labTinyRow"><span class="catTitle"><i class="swatch" style="background:'+catColor(x.cat)+'"></i>'+escapeText(x.label)+' <small>'+x.months+'个月</small></span><b>约 ¥'+fmtMoney(x.avg)+'/月</b></div>').join('')+
+   (list.length>6?'<p>另有 '+(list.length-6)+' 项，合计约 ¥'+fmtMoney(list.slice(6).reduce((s,x)=>s+x.avg,0))+'/月</p>':'')+'</div>'
 
  // Anomaly check: category surges & single-bill outliers
  const alerts=[]
- const curB=buckets[buckets.length-1]||{cats:{}},priors=buckets.slice(0,-1)
+ const curB=buckets[buckets.length-1]||{cats:Object.create(null)},priors=buckets.slice(0,-1)
  for(const [cat,curVal] of Object.entries(curB.cats)){
    const hist=priors.map(b=>b.cats[cat]||0).filter(v=>v>0)
    if(hist.length>=2){
@@ -475,15 +494,17 @@ function labRadarCard(rows6,monthRows,buckets,curKey){
  }
  const exps=monthRows.filter(r=>r[1]<0)
  if(exps.length>=5){
-   const avgBill=exps.reduce((s,r)=>s-r[1],0)/exps.length
-   const big=exps.filter(r=>-r[1]>avgBill*3&&-r[1]>=10000).sort((a,b)=>a[1]-b[1])[0]
-   if(big)alerts.push({level:'info',title:'单笔大额关注',text:(big[3]||big[2])+' ¥'+fmtMoney(big[1])+'，达到本月笔均消费的 '+((-big[1])/avgBill).toFixed(1)+' 倍'})
+   const amounts=exps.map(r=>-r[1]).sort((a,b)=>a-b),mid=Math.floor(amounts.length/2)
+   const median=(amounts[mid]+amounts[Math.floor((amounts.length-1)/2)])/2
+   const total=amounts.reduce((s,v)=>s+v,0),otherAvg=r=>(total+r[1])/(amounts.length-1)
+   const big=exps.filter(r=>-r[1]>=10000&&-r[1]>otherAvg(r)*3&&-r[1]>median*2.5).sort((a,b)=>a[1]-b[1])[0]
+   if(big)alerts.push({level:'info',title:'单笔大额关注',text:(big[3]||big[2])+' ¥'+fmtMoney(big[1])+'，达到其余消费笔均的 '+((-big[1])/otherAvg(big)).toFixed(1)+' 倍'})
  }
 
  return '<section class="box labCard"><div class="row"><h3>固定开支雷达与异常体检</h3><span class="pill '+(alerts.length?'warn':'ok')+'">'+(alerts.length?alerts.length+' 项提醒':'状态平稳')+'</span></div>'+
    '<div class="labSubTitle">周期固定开支识别（近 6 个月）</div>'+
    '<p>识别出 <b>'+fixed.length+' 项</b>固定支出，预估每月刚性固定开支约 <b>¥ '+fmtMoney(fixedMonthly)+'</b>。</p>'+
-   (fixed.length?renderList(fixed):'<small class="labMuted">至少两个月，每月 1–2 笔，月支出波动不超过 15%。</small>')+
+   (fixed.length?renderList(fixed):'<small class="labMuted">最近两个月内仍有发生，连续至少两个月，每月 1–2 笔，月支出波动不超过 15%。</small>')+
    (frequent.length?'<div class="labSubTitle">周期常购（不计入固定开支）</div>'+renderList(frequent):'')+
    '<div class="labDivider"></div><div class="labSubTitle">消费波动体检</div>'+
    (alerts.length?alerts.map(a=>'<div class="diagRow"><div class="row"><b>'+escapeText(a.title)+'</b><span class="pill '+(a.level==='warn'?'warn':'neutral')+'">'+(a.level==='warn'?'波动提醒':'关注')+'</span></div><p>'+escapeText(a.text)+'</p></div>').join('')
@@ -494,7 +515,7 @@ function labRadarCard(rows6,monthRows,buckets,curKey){
 function labPosterCard(monthRows,rowsYear,out,inc,y,m){
  const isYr=labPosterScope==='year'
  const src=isYr?rowsYear:monthRows
- let pOut=0,pInc=0,cats={},peakBill=null
+ let pOut=0,pInc=0,cats=Object.create(null),peakBill=null
  const hourSum=new Array(24).fill(0)
  for(const r of src){
    const [,n,c,,,t]=r
@@ -511,7 +532,7 @@ function labPosterCard(monthRows,rowsYear,out,inc,y,m){
  const periods=[['早起自律派',[5,6,7,8,9,10]],['午间主力派',[11,12,13,14,15,16]],['傍晚烟火派',[17,18,19,20,21]],['深夜活跃派',[22,23,0,1,2,3,4]]]
  const topP=periods.map(([name,hs])=>({name,sum:hs.reduce((s,h)=>s+hourSum[h],0)})).sort((a,b)=>b.sum-a.sum)[0]
  const persona=pOut?topP.name:'静待开账'
- const engel=pOut?(100*(cats['餐饮']||0)/pOut).toFixed(1)+'%':'—'
+ const engel=pOut?(100*((cats['餐饮']||0)+(cats['食品']||0))/pOut).toFixed(1)+'%':'—'
  const saveRate=pInc>0?((pInc-pOut)/pInc*100).toFixed(1)+'%':'—'
  const expCount=src.filter(r=>r[1]<0).length
  labCache.posterData={
@@ -576,7 +597,7 @@ function drawPoster(c,dpr){
  g.fillStyle='#c9f39d';g.font='700 12px -apple-system,sans-serif';g.fillText('苹果小账本 · OFFLINE REPORT',24,36)
  g.fillStyle='#ffffff';g.font='700 22px -apple-system,sans-serif';g.fillText(d.title,24,66)
  g.fillStyle='rgba(218,240,232,0.8)';g.font='500 12px -apple-system,sans-serif'
- g.fillText('共记录 '+d.expCount+' 笔支出'+(mask?' · 金额已脱敏':''),24,88)
+ g.fillText('实付 '+d.expCount+' 笔支出'+(mask?' · 金额已脱敏':''),24,88)
  // Main spend hero box
  roundBox(20,104,300,108,18);g.fillStyle='rgba(255,255,255,0.10)';g.fill()
  g.strokeStyle='rgba(255,255,255,0.14)';g.lineWidth=1;g.stroke()
@@ -590,7 +611,7 @@ function drawPoster(c,dpr){
  if(d.topCats.length){
    d.topCats.forEach(([cat,val],idx)=>{
      const yy=272+idx*24,pct=d.out?(100*val/d.out):0
-     g.fillStyle='#ffffff';g.font='600 12.5px -apple-system,sans-serif';g.fillText(cat,36,yy)
+     g.fillStyle='#ffffff';g.font='600 12.5px -apple-system,sans-serif';g.fillText(cat,36,yy,44)
      g.fillStyle='rgba(255,255,255,0.14)';roundBox(84,yy-9,118,8,4);g.fill()
      g.fillStyle=catColor(cat);roundBox(84,yy-9,Math.max(6,118*pct/100),8,4);g.fill()
      g.fillStyle='#e5f4ee';g.textAlign='right';g.font='600 12px -apple-system,sans-serif'
@@ -603,7 +624,7 @@ function drawPoster(c,dpr){
  // 4 Insight badges grid
  const cards=[
    ['消费时段人格',d.persona],
-   ['恩格尔系数',d.engel],
+   ['恩格尔系数 · 餐饮+食品',d.engel],
    ['最常光顾',d.topMer?d.topMer.label+' ('+d.topMer.count+'次)':'暂无备注'],
    ['单笔最高',d.peakBill?(d.peakBill[3]||d.peakBill[2]).slice(0,8)+' '+moneyTxt(d.peakBill[1]):'暂无']
  ]
