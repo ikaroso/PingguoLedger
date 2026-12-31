@@ -10,7 +10,7 @@ with sync_playwright() as driver:
       revision:()=>String(window.rev||0),setSensorActive:v=>{window.sensor=v;window.sensorChanges=(window.sensorChanges||0)+1},inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['2.3.3',42,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['2.3.4',43,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length,size:Array.from(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).slice(16,24))};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
@@ -427,7 +427,7 @@ with sync_playwright() as driver:
     check_fx('delete','collapse','几何坍缩')
     assert page.evaluate("deleteFxMode()")=='collapse'
     for kind,mode,label in [('insert','0','关闭'),('insert','1','粒子凝聚'),
-                            ('delete','shatter','炸裂粉碎'),('delete','off','关闭'),('delete','collapse','几何坍缩')]:
+                            ('delete','shatter','空间破碎'),('delete','off','关闭'),('delete','collapse','几何坍缩')]:
         page.click(f'#{kind}FxRow [data-{kind}-fx="{mode}"]')
         check_fx(kind,mode,label)
         assert page.evaluate("key=>Ledger.getPref(key,'')",'fx_'+kind)==mode
@@ -473,7 +473,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','2.3.3','Build 42','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','2.3.4','Build 43','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -544,7 +544,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v2.3.3' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v2.3.4' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -1399,7 +1399,7 @@ with sync_playwright() as driver:
         page.wait_for_function("""()=>!document.querySelector('.shatterCanvas') &&
           !surface.width && !surface.height && cancelShatter===null""",timeout=1600 if natural else 400)
         if natural:
-            duration=760 if page.evaluate('surface.dataset.mode')=='collapse' else 680
+            duration=760 if page.evaluate('surface.dataset.mode')=='collapse' else 740
             assert duration-120<page.evaluate('elapsed')<duration+300, page.evaluate('elapsed')
     def confirm_delete():
         page.tap('#delete')
@@ -1472,6 +1472,31 @@ with sync_playwright() as driver:
         assert bounds[420][1]<bounds[140][1] and bounds[470][1]<bounds[140][1]*.25,bounds
         assert bounds[540][0]<bounds[470][0]*.9 and bounds[600][0]<bounds[470][0]*.25,bounds
         page.evaluate('fxTime=760')
+        released()
+        page.evaluate('performance.now=savedNow;delete window.savedNow')
+    page.evaluate("setDeleteFx('shatter')")
+    for scheme in ('light','dark'):
+        page.emulate_media(color_scheme=scheme)
+        page.evaluate("syncTheme()")
+        seed_delete(3)
+        page.wait_for_timeout(200)
+        assert page.evaluate("document.documentElement.classList.contains('dark')") == (scheme=='dark')
+        page.evaluate("window.savedNow=performance.now;window.fxTime=0;performance.now=()=>fxTime;erase(1)")
+        exploding('shatter')
+        for ms in (160,420):
+            visible=page.evaluate("""ms=>new Promise(resolve=>{
+              fxTime=ms
+              requestAnimationFrame(()=>{
+                const pixels=surface.getContext('2d').getImageData(0,0,surface.width,surface.height).data
+                let count=0
+                for(let i=3;i<pixels.length;i+=4)if(pixels[i]>=48)count++
+                resolve(count)
+              })
+            })""",ms)
+            assert visible>300,(scheme,ms,visible)
+            if ms==160:
+                page.screenshot(path=f'out/mirror-{scheme}.png')
+        page.evaluate('fxTime=740')
         released()
         page.evaluate('performance.now=savedNow;delete window.savedNow')
     seed_delete()

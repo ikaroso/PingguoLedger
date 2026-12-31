@@ -49,7 +49,7 @@ function toggleFx(key){
  toast((key==='fx_notice'?'通知栏常驻概览':key==='fx_insert'?'新增支出粒子凝聚':key==='fx_card'?'首页月卡 3D 视差':'微震动触感反馈')+(next?'已开启':'已关闭'))
 }
 const INSERT_FX_LIST=[['1','粒子凝聚'],['0','关闭']]
-const DELETE_FX_LIST=[['collapse','几何坍缩'],['shatter','炸裂粉碎'],['off','关闭']]
+const DELETE_FX_LIST=[['collapse','几何坍缩'],['shatter','空间破碎'],['off','关闭']]
 function deleteFxMode(){
  const mode=prefGet('fx_delete','collapse')
  return DELETE_FX_LIST.some(([key])=>key===mode)?mode:'collapse'
@@ -252,7 +252,7 @@ function clearFresh(){
 }
 listenPref(motionPref,()=>{if(reducedMotion()){stopShatterFx();clearFresh()}})
 
-const shatterDuration=680,collapseDuration=760
+const shatterDuration=740,collapseDuration=760
 let cancelShatter=null
 function stopShatterFx(){
  if(cancelShatter)cancelShatter()
@@ -277,62 +277,78 @@ function captureShatter(id,fromSwipe){
 }
 // Integrate drag analytically so fragments and their debris meet even on slow frames.
 function flight(seconds){return (1-Math.exp(-3.6*seconds))/3.6}
-function shatterGeometry({rect,ox,oy,icRect,amtRect,delRect,income,tone,surface,dark}){
- const rand=Math.random,jitter=()=>rand()*2-1
- const shards=[],cracks=[],debris=[],grid=[]
- const accent=income?'#34bf89':dark?'#ffb87b':'#d67938'
+function shatterGeometry({rect,ox,oy,icRect,amtRect,delRect,tone}){
+ const rand=Math.random,jitter=()=>rand()*2-1,offset=()=>(rand()<.5?-1:1)*(6+8*rand())
+ const shards=[],cracks=new Path2D(),debris=[],grid=[]
  const far=Math.max(ox-rect.left,rect.right-ox)
- function triangle(a,b,c){
+ function triangle(a,b,c,gradIdx){
    const x=(a.x+b.x+c.x)/3,y=(a.y+b.y+c.y)/3
-   const path=new Path2D()
+   const path=new Path2D(),rim=new Path2D()
    path.moveTo(a.x-x,a.y-y);path.lineTo(b.x-x,b.y-y);path.lineTo(c.x-x,c.y-y);path.closePath()
-   const dx=x-ox,dy=y-oy,angle=Math.atan2(dy*3,dx)+jitter()*.42
-   const speed=180+rand()*330
-   const delay=35+55*Math.min(1,Math.hypot(dx,dy)/far)
-   // Narrow glyphs can lie between centroids. Include shards crossing their bounds.
+   // Catch the light on a single sloping edge, never trace the perimeter.
+   rim.moveTo(c.x-x,c.y-y)
+   if(a.y<b.y)rim.lineTo(a.x-x,a.y-y)
+   else rim.lineTo(b.x-x,b.y-y)
+   const dx=x-ox,dy=y-oy,angle=Math.atan2(dy*4,dx)+jitter()*.56
+   const speed=45+rand()*150,delay=25+70*Math.min(1,Math.hypot(dx,dy)/far)
    const inside=r=>x>=r.left&&x<=r.right&&Math.max(a.y,b.y,c.y)>r.top&&Math.min(a.y,b.y,c.y)<r.bottom
-   const color=delRect&&inside(delRect)?(rand()<.5?'#d63d35':'#ed7155'):
-     inside(icRect)?tone:inside(amtRect)?accent:surface
-   shards.push({x,y,path,color,delay,life:310+rand()*60,
-     vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed*.72-100,
-     omega:jitter()*15,flip:(9+rand()*16)})
+   const toneKind=delRect&&inside(delRect)?'delete':inside(icRect)?'icon':inside(amtRect)?'amount':'body'
+   const span=Math.max(a.x,b.x,c.x)-Math.min(a.x,b.x,c.x)
+   shards.push({x,y,path,rim,toneKind,span,gradIdx,rx:offset(),ry:offset(),
+     core:span>rect.width*.09&&Math.abs(dx)<far*.65,
+     depth:.65+rand()*.53,skew:jitter()*.35,delay,life:390+rand()*230,
+     vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,
+     omega:jitter()*4,flip:4+rand()*8})
  }
- // Shared vertices keep both diagonals and the outer silhouette watertight.
- for(let j=0;j<=2;j++){
+ // Warp shared vertices towards the impact while keeping the four borders fixed.
+ function focus(v,origin,min,max){
+   const distance=v-origin,span=distance<0?origin-min:max-origin
+   return !distance||span<=0?origin:origin+distance*Math.pow(Math.abs(distance)/span,.38)
+ }
+ for(let j=0;j<=3;j++){
    const line=[]
    for(let i=0;i<=8;i++)line.push({
-     x:rect.left+rect.width*(i+(i&&i<8?jitter()*.23:0))/8,
-     y:rect.top+rect.height*(j+(j===1?jitter()*.36:0))/2})
+     x:focus(rect.left+rect.width*(i+(i&&i<8?jitter()*.27:0))/8,ox,rect.left,rect.right),
+     y:focus(rect.top+rect.height*(j+(j&&j<3?jitter()*.23:0))/3,oy,rect.top,rect.bottom)})
    grid.push(line)
  }
- for(let j=0;j<2;j++)for(let i=0;i<8;i++){
+ // The warp can make a cell concave. Only split along an interior diagonal.
+ function positive(a,b,c){
+   return (b.x-a.x)*(c.y-a.y)>(b.y-a.y)*(c.x-a.x)
+ }
+ for(let j=0;j<3;j++)for(let i=0;i<8;i++){
    const a=grid[j][i],b=grid[j][i+1],c=grid[j+1][i+1],d=grid[j+1][i]
-   if(rand()<.5){triangle(a,b,c);triangle(a,c,d)}
-   else{triangle(a,b,d);triangle(b,c,d)}
- }
- for(let i=0;i<7;i++){
-   const angle=(i+jitter()*.28)*2*Math.PI/7
-   const dx=Math.cos(angle),dy=Math.sin(angle)
-   const length=Math.min((dx>0?rect.right-ox:ox-rect.left)/Math.abs(dx),rect.height*.5/Math.abs(dy))
-   const path=new Path2D()
-   path.moveTo(ox,oy)
-   for(let k=1;k<=6;k++){
-     const r=length*k/6,bend=k===6?0:jitter()*5
-     path.lineTo(ox+dx*r-dy*bend,oy+dy*r+dx*bend)
+   const g=Math.floor(rand()*4)
+   if(positive(a,b,c)&&positive(c,d,a)&&(rand()<.5||!positive(b,c,d)||!positive(d,a,b))){
+     triangle(a,b,c,g);triangle(c,d,a,g^2)
    }
-   cracks.push({path,length,dash:[0,length*2]})
+   else{triangle(b,c,d,g);triangle(d,a,b,g^2)}
  }
- const colors=['#ed5640','#ffad3b',tone,accent]
- for(let i=0;i<56;i++){
-   const spark=i<18,dust=i>=40,s=shards[i%32]
-   const age=spark?0:s.life*(.5+rand()*.25),t=age/1000
-   const delay=spark?120+rand()*65:s.delay+age
-   const angle=spark?i*2.4:Math.atan2(s.vy,s.vx)+jitter()*1.2
-   const speed=spark?420+rand()*430:dust?35+rand()*65:110+rand()*190
-   debris.push({spark,dust,delay,life:dust?shatterDuration-delay:spark?175+rand()*90:260+rand()*80,
-     x:spark?ox:s.x+s.vx*flight(t),y:spark?oy:s.y+s.vy*flight(t)+310*t*t,
-     vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed*.68-30,
-     color:colors[i%4],size:dust?.6+rand()*.8:1.8+rand()*2,spin:jitter()*24})
+ const colors=['#fff','#7be8ff','#ffe3a3',tone]
+ for(let i=0;i<9;i++){
+   const angle=(i+jitter()*.25)*2*Math.PI/9
+   const cos=Math.cos(angle),dx=cos*(cos<0?ox-rect.left:rect.right-ox)
+   const dy=Math.sin(angle)*rect.height*.5
+   cracks.moveTo(ox,oy)
+   for(let k=1;k<=5;k++){
+     const x=ox+dx*k/5,y=oy+dy*k/5+(k===5?0:jitter()*4)
+     cracks.lineTo(x,y)
+     if(k===2||k===4){
+       cracks.lineTo(x+dx*.11-dy*.36,y+dy*.1+jitter()*10)
+       cracks.moveTo(x,y)
+     }
+     if(k===2)debris.push({x,y,delay:35+rand()*45})
+   }
+ }
+ for(let i=0;i<44;i++){
+   const dust=i>=24,s=shards[(i*17)%48]
+   if(i>=9){
+     const age=s.life*(.18+rand()*.47),t=age/1000
+     debris.push({delay:s.delay+age,x:s.x+s.vx*flight(t),y:s.y+s.vy*flight(t)+47.5*t*t})
+   }
+   const p=debris[i],angle=Math.atan2(p.y-oy,p.x-ox)+jitter()*1.3,speed=40+rand()*135
+   Object.assign(p,{dust,life:shatterDuration-p.delay,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,
+     color:colors[i%4],size:dust?.8+rand():2+rand()*4,spin:jitter()*7,angle})
  }
  return {shards,cracks,debris}
 }
@@ -443,71 +459,92 @@ function collapseRenderer(ctx,shot){
 function shatterRenderer(ctx,shot){
  const {ox,oy,dark,tone}=shot
  const {shards,cracks,debris}=shatterGeometry(shot)
+ const faces=[[-26,-18,26,18],[8,-14,-6,12],[24,12,-16,-20],[-12,14,4,-10]].map(([x,y,u,v],i)=>{
+   const g=ctx.createLinearGradient(x,y,u,v)
+   g.addColorStop(0,dark?'#102420d1':'#ffffffeb')
+   g.addColorStop(.48,dark?i%2?'#195461bb':'#376962aa':i%2?'#62c8c4aa':'#b1e5f5c2')
+   g.addColorStop(.51,dark?'#b6fff7bc':'#ffffffdd')
+   g.addColorStop(1,dark?i%2?'#35b6c080':'#6ce6c47a':i%2?'#125c4c48':'#167a797d')
+   return g
+ })
  const glow=ctx.createRadialGradient(ox,oy,0,ox,oy,66)
- glow.addColorStop(0,'white');glow.addColorStop(.35,'#ffcb72cc');glow.addColorStop(1,'#ff773300')
- const edge=dark?'#9cf3da':'#67877f',blend=dark?'lighter':'source-over'
+ glow.addColorStop(0,'white');glow.addColorStop(.35,'#abfffdaa');glow.addColorStop(1,'#79faff00')
+ const diamond=new Path2D()
+ diamond.moveTo(-.5,0);diamond.lineTo(0,-.14);diamond.lineTo(.5,0);diamond.lineTo(0,.14);diamond.closePath()
  function impact(ms){
    ctx.save()
-   if(ms<115){
-     ctx.globalAlpha=1-ms/115
-     ctx.fillStyle=glow;ctx.fillRect(ox-66,oy-66,132,132)
-     ctx.strokeStyle=dark?'white':'#ffefba'
-     ctx.lineWidth=1.6
-     for(const crack of cracks){
-       crack.dash[0]=crack.length*1.5*Math.min(1,ms/75)
-       ctx.setLineDash(crack.dash)
-       ctx.stroke(crack.path)
-     }
-     ctx.setLineDash(solid)
+   if(ms<165){
+     const fade=1-ms/165
+     ctx.globalAlpha=fade;ctx.fillStyle=glow;ctx.fillRect(ox-66,oy-66,132,132)
+     ctx.globalAlpha=.24*fade;ctx.lineWidth=3.6;ctx.strokeStyle=dark?'#7be8ff':tone;ctx.stroke(cracks)
+     ctx.globalAlpha=.42*fade;ctx.lineWidth=.85
+     ctx.translate(1.1,0);ctx.strokeStyle='#5eead4';ctx.stroke(cracks)
+     ctx.translate(-2.2,0);ctx.strokeStyle='#ffd48a';ctx.stroke(cracks)
+     ctx.translate(1.1,0);ctx.globalAlpha=fade;ctx.lineWidth=1;ctx.strokeStyle='#fff';ctx.stroke(cracks)
    }
-   ctx.globalCompositeOperation=blend
-   for(let i=0;i<2;i++){
-     const u=(ms-20-i*32)/(220-i*32)
-     if(u<0||u>=1)continue
-     ctx.globalAlpha=(1-u)*.85;ctx.lineWidth=4-3.6*u
-     ctx.strokeStyle=i?tone:'#ff9855'
-     ctx.beginPath();ctx.arc(ox,oy,12+93*u*(2-u),0,2*Math.PI);ctx.stroke()
+   if(ms>=15){
+     const u=(ms-15)/215,r=6+106*u*(2-u)
+     ctx.globalAlpha=.65*(1-u);ctx.lineWidth=.9
+     for(let i=0;i<2;i++){
+       ctx.strokeStyle=i?'#ffd48a':'#5eead4'
+       ctx.beginPath();ctx.ellipse(ox+i*1.5,oy,r,r*.68,-.14,0,2*Math.PI);ctx.stroke()
+     }
    }
    ctx.restore()
  }
- const solid=[]
- function draw(ms){
+ return function draw(ms){
    for(const s of shards){
-     const age=Math.max(0,ms-s.delay),t=age/1000
-     if(age>=s.life)continue
-     const fade=Math.min(1,(1-age/s.life)*2.4),flip=Math.cos(t*s.flip),travel=flight(t)
+     const age=Math.max(0,ms-s.delay),t=age/1000,u=age/s.life
+     if(u>=1)continue
+     const fade=Math.min(1,(1-u)*2.4),phase=t*s.flip,travel=flight(t)
+     const scale=1+(s.depth-1.1)*u,shear=s.skew*Math.sin(phase)
      ctx.save()
-     ctx.translate(s.x+s.vx*travel,s.y+s.vy*travel+310*t*t)
-     ctx.rotate(t*s.omega);ctx.scale(fade*flip,fade)
-     ctx.globalAlpha=fade;ctx.fillStyle=s.color;ctx.fill(s.path)
-     ctx.strokeStyle=edge;ctx.stroke(s.path)
-     ctx.globalAlpha=fade*(1-Math.abs(flip))*.75
-     ctx.fillStyle='white';ctx.fill(s.path)
+     ctx.translate(s.x+s.vx*travel,s.y+s.vy*travel+47.5*t*t)
+     ctx.rotate(t*s.omega);ctx.scale(scale*Math.cos(phase),scale)
+     ctx.transform(1,-shear*.45,shear,1,0,0)
+     if(s.core&&age<170){
+       ctx.globalAlpha=.24*(1-age/170)
+       ctx.translate(1.1,0);ctx.fillStyle='#4be3ff';ctx.fill(s.path)
+       ctx.translate(-2.2,0);ctx.fillStyle='#ffd285';ctx.fill(s.path)
+       ctx.translate(1.1,0)
+     }
+     ctx.clip(s.path)
+     ctx.globalAlpha=fade;ctx.fillStyle=faces[s.gradIdx];ctx.fillRect(-s.span,-48,s.span*2,96)
+     const body=s.toneKind==='body'
+     ctx.fillStyle=body?(dark?'#daefff':'#315c68'):s.toneKind==='delete'?'#ff5671':tone
+     if(!body){ctx.globalAlpha=fade*.28;ctx.fill(s.path)}
+     ctx.globalAlpha=fade*(body?.22:.56)
+     ctx.fillRect(s.rx-s.span*.62,s.ry-3,s.span*1.24,body?3:7)
+     if(body)ctx.fillRect(s.rx-s.span*.45,s.ry-Math.sign(s.ry)*9,s.span*.8,2)
+     const glint=Math.pow(Math.abs(Math.sin(phase+.3)),8)
+     if(glint>.02){
+       ctx.save();ctx.rotate(-.62);ctx.fillStyle='#fff';ctx.globalAlpha=fade*glint*.88
+       ctx.fillRect((phase%Math.PI-1.28)*32-5,-64,10,128);ctx.restore()
+     }
+     if(!dark){
+       ctx.globalAlpha=fade*.16;ctx.lineWidth=2;ctx.strokeStyle='#4be3ff';ctx.stroke(s.rim)
+     }
+     ctx.globalAlpha=fade;ctx.lineWidth=.65
+     ctx.strokeStyle=dark?'rgba(205,255,245,.62)':'rgba(255,255,255,.72)';ctx.stroke(s.rim)
      ctx.restore()
    }
-   if(ms<240)impact(ms)
+   if(ms<230)impact(ms)
    for(const p of debris){
      const age=ms-p.delay,u=age/p.life
      if(u<0||u>=1)continue
-     const t=age/1000,g=p.dust?100:620,travel=flight(t)
+     const t=age/1000,travel=flight(t)
      ctx.save()
-     ctx.translate(p.x+p.vx*travel,p.y+p.vy*travel+g*t*t/2)
-     ctx.globalAlpha=1-u
-     if(p.spark){
-       const drag=Math.exp(-3.6*t)
-       ctx.globalCompositeOperation=blend;ctx.strokeStyle=p.color;ctx.lineWidth=1.6-u
-       ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-p.vx*drag*.024,-(p.vy*drag+g*t)*.024);ctx.stroke()
-     }else if(p.dust){
-       ctx.globalAlpha*=.65+.35*Math.sin(t*45+p.spin)
-       ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(0,0,p.size,0,2*Math.PI);ctx.fill()
+     ctx.translate(p.x+p.vx*travel,p.y+p.vy*travel+47.5*t*t)
+     ctx.globalAlpha=(1-u)*(.65+.35*Math.sin(t*24+p.spin))
+     ctx.fillStyle=p.color
+     if(p.dust){
+       ctx.beginPath();ctx.arc(0,0,p.size,0,2*Math.PI);ctx.fill()
      }else{
-       ctx.rotate(t*p.spin);ctx.scale(p.size,p.size*Math.cos(t*18))
-       ctx.fillStyle=p.color;ctx.beginPath();ctx.moveTo(-1,-.6);ctx.lineTo(1,0);ctx.lineTo(-.4,1);ctx.fill()
+       ctx.rotate(p.angle+t*p.spin);ctx.scale(p.size,p.size);ctx.fill(diamond)
      }
      ctx.restore()
    }
  }
- return draw
 }
 function startShatterFx(shot){
  stopShatterFx()
