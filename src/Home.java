@@ -397,7 +397,7 @@ public class Home extends Activity implements SensorEventListener {
      return book.takeFreshExpenses(start,end,clearAll);
    }
    private boolean allowedPref(String key){
-     return "fx_notice".equals(key)||"fx_insert".equals(key)||"fx_card".equals(key)||"fx_haptic".equals(key)||"fx_sky".equals(key);
+     return "fx_notice".equals(key)||"fx_insert".equals(key)||"fx_delete".equals(key)||"fx_card".equals(key)||"fx_haptic".equals(key)||"fx_sky".equals(key);
    }
    @JavascriptInterface public String getPref(String key,String def){
      if(!allowedPref(key))return def==null?"":def;

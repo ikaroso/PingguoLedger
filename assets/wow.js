@@ -48,6 +48,26 @@ function toggleFx(key){
  }
  toast((key==='fx_notice'?'通知栏常驻概览':key==='fx_insert'?'新增支出粒子凝聚':key==='fx_card'?'首页月卡 3D 视差':'微震动触感反馈')+(next?'已开启':'已关闭'))
 }
+const INSERT_FX_LIST=[['1','粒子凝聚'],['0','关闭']]
+const DELETE_FX_LIST=[['collapse','几何坍缩'],['shatter','炸裂粉碎'],['off','关闭']]
+function deleteFxMode(){
+ const mode=prefGet('fx_delete','collapse')
+ return DELETE_FX_LIST.some(([key])=>key===mode)?mode:'collapse'
+}
+function setInsertFx(mode){
+ const option=INSERT_FX_LIST.find(([key])=>key===mode)
+ if(!option)return
+ prefSet('fx_insert',mode)
+ if(mode==='0')clearFresh()
+ haptic(0);refresh();toast('新增支出特效：'+option[1])
+}
+function setDeleteFx(mode){
+ const option=DELETE_FX_LIST.find(([key])=>key===mode)
+ if(!option)return
+ prefSet('fx_delete',mode)
+ if(mode==='off')stopShatterFx()
+ haptic(0);refresh();toast('删除条目特效：'+option[1])
+}
 const SKY_LIST=[
  ['auto','跟随时间'],
  ['dawn','凌晨'],
@@ -153,13 +173,16 @@ function heroScene(hourOverride){
 }
 function fxOptions(){
  const notice=fxNoticeOn(),blocked=notice&&Ledger.canNotify&&!Ledger.canNotify()
- const c=fxCardOn(),h=fxHapticOn(),insert=fxInsertOn(),mode=skyMode()
+ const c=fxCardOn(),h=fxHapticOn(),insert=fxInsertOn()?'1':'0',del=deleteFxMode(),mode=skyMode()
  return '<section class="box groupCard">'+
    '<button class="settingRow" id="toggleCardFx" onclick="toggleFx(\'fx_card\')"><i class="ic sm" style="--ic-bg:#135e4d22;--ic-fg:#135e4d">'+icon('星光')+'</i><span class="settingText"><h3>首页月卡 3D 视差</h3><small>倾斜手机时山峦太阳呈景深视差</small></span><span class="pill '+(c?'ok':'neutral')+'">'+(c?'已开启':'已关闭')+'</span></button>'+
    '<div class="skyRow"><div class="skyHead"><i class="ic sm" style="--ic-bg:#e58d5822;--ic-fg:#d9783e">'+icon('天色')+'</i><span class="settingText"><h3>首页月卡时段天色</h3><small>默认随时间在凌晨、早、中、下、傍晚、夜间自动变换</small></span></div>'+
    '<div class="skyChips">'+SKY_LIST.map(([k,n])=>'<button class="skyChip'+(mode===k?' active':'')+'" data-sky-opt="'+k+'" onclick="setSkyMode(\''+k+'\')">'+n+'</button>').join('')+'</div></div>'+
    '<button class="settingRow" id="toggleHaptic" onclick="toggleFx(\'fx_haptic\')"><i class="ic sm" style="--ic-bg:#8b6fc722;--ic-fg:#8b6fc7">'+icon('触感')+'</i><span class="settingText"><h3>微震动触感反馈</h3><small>切换页面、保存账单与交互操作时轻微触感</small></span><span class="pill '+(h?'ok':'neutral')+'">'+(h?'已开启':'已关闭')+'</span></button>'+
-   '<button class="settingRow" id="toggleInsertFx" onclick="toggleFx(\'fx_insert\')"><i class="ic sm" style="--ic-bg:#159c7722;--ic-fg:#159c77">'+icon('星光')+'</i><span class="settingText"><h3>新增支出粒子凝聚</h3><small>新支出入账或进入账本时以粒子凝聚动效插入</small></span><span class="pill '+(insert?'ok':'neutral')+'">'+(insert?'已开启':'已关闭')+'</span></button>'+
+   '<div class="skyRow" id="insertFxRow"><div class="skyHead"><i class="ic sm" style="--ic-bg:#159c7722;--ic-fg:#159c77">'+icon('星光')+'</i><span class="settingText"><h3>新增支出特效</h3><small>新支出入账或进入账本时展示入场特效</small></span></div>'+
+   '<div class="skyChips">'+INSERT_FX_LIST.map(([k,n])=>`<button class="skyChip${insert===k?' active':''}" data-insert-fx="${k}" onclick="setInsertFx('${k}')">${n}</button>`).join('')+'</div></div>'+
+   '<div class="skyRow" id="deleteFxRow"><div class="skyHead"><i class="ic sm" style="--ic-bg:#d9783e22;--ic-fg:#d9783e">'+icon('星光')+'</i><span class="settingText"><h3>删除条目特效</h3><small>删除账单时在原位播放特效，可切换风格或关闭</small></span></div>'+
+   '<div class="skyChips">'+DELETE_FX_LIST.map(([k,n])=>`<button class="skyChip${del===k?' active':''}" data-delete-fx="${k}" onclick="setDeleteFx('${k}')">${n}</button>`).join('')+'</div></div>'+
    '<div class="noticeOptions"><button class="settingRow" id="toggleNoticeFx" onclick="'+(blocked?'Ledger.settings(4)':"toggleFx('fx_notice')")+'">'+
    '<i class="ic sm" style="--ic-bg:#135e4d22;--ic-fg:#135e4d">'+icon('待确认')+'</i><span class="settingText"><h3>通知栏常驻概览</h3><small>'+
    (blocked?'未授通知权限，点此允许发送通知':'在下拉通知栏置顶静默显示本月/今日支出与预算，点击直达记一笔')+'</small></span>'+
@@ -229,13 +252,14 @@ function clearFresh(){
 }
 listenPref(motionPref,()=>{if(reducedMotion()){stopShatterFx();clearFresh()}})
 
-const shatterDuration=680
+const shatterDuration=680,collapseDuration=760
 let cancelShatter=null
 function stopShatterFx(){
  if(cancelShatter)cancelShatter()
 }
 function captureShatter(id,fromSwipe){
- if(tab!==0||document.hidden||reducedMotion())return null
+ const mode=deleteFxMode()
+ if(mode==="off"||tab!==0||document.hidden||reducedMotion())return null
  const wrap=document.querySelector('.billWrap[data-id="'+id+'"]')
  const row=wrap&&wrap.querySelector('.bill')
  if(!row)return null
@@ -243,9 +267,11 @@ function captureShatter(id,fromSwipe){
  if(!rect.width||!rect.height||rect.bottom<=0||rect.top>=navTop)return null
  const ic=row.querySelector('.ic'),amt=row.querySelector('b')
  const delRect=fromSwipe?wrap.querySelector('.billDel').getBoundingClientRect():null
- return {rect,fromSwipe,delRect,icRect:ic.getBoundingClientRect(),amtRect:amt.getBoundingClientRect(),
-   dark:document.documentElement.classList.contains('dark'),income:amt.classList.contains('income'),
-   tone:getComputedStyle(ic).getPropertyValue('--ic-fg').trim()||'#135e4d',surface:getComputedStyle(row).backgroundColor,
+ const style=getComputedStyle(row),dark=document.documentElement.classList.contains('dark')
+ const border=style.getPropertyValue('--line').trim()||(dark?'#263731':'#e4ebe6')
+ return {mode,ink:style.color,border,rect,fromSwipe,delRect,icRect:ic.getBoundingClientRect(),amtRect:amt.getBoundingClientRect(),
+   dark,income:amt.classList.contains('income'),
+   tone:getComputedStyle(ic).getPropertyValue('--ic-fg').trim()||'#135e4d',surface:style.backgroundColor,
    ox:fromSwipe?rect.right-Math.min(delRect.width*.65,rect.width*.28):rect.left+rect.width*.42,
    oy:rect.top+rect.height*.5}
 }
@@ -310,18 +336,112 @@ function shatterGeometry({rect,ox,oy,icRect,amtRect,delRect,income,tone,surface,
  }
  return {shards,cracks,debris}
 }
-function startShatterFx(shot){
- stopShatterFx()
- if(!shot||document.hidden||reducedMotion())return
- const {rect,ox,oy,dark,tone}=shot,startW=innerWidth,initialY=scrollY
- const top=Math.max(0,rect.top-96),end=Math.min(innerHeight,rect.bottom+148)
- const canvas=document.createElement('canvas'),dpr=Math.min(devicePixelRatio||1,2)
- canvas.className='fxCanvas shatterCanvas';canvas.setAttribute('aria-hidden','true')
- canvas.style.cssText='left:0;top:'+top+'px;width:'+startW+'px;height:'+(end-top)+'px'
- canvas.width=Math.floor(startW*dpr);canvas.height=Math.floor((end-top)*dpr)
- const ctx=canvas.getContext('2d')
- if(!ctx){canvas.width=canvas.height=0;return}
- ctx.scale(dpr,dpr);ctx.translate(0,-top)
+function roundRectPath(ctx,x,y,w,h,r){
+ r=Math.max(0,Math.min(r,w/2,h/2))
+ ctx.beginPath();ctx.moveTo(x+r,y)
+ ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r)
+ ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r)
+ ctx.closePath()
+}
+function collapseRenderer(ctx,shot){
+ const {rect,surface,border,ink,tone,dark}=shot
+ const W=rect.width,H=rect.height,cx=rect.left+W/2,cy=rect.top+H/2
+ const pi=Math.PI,dir=shot.fromSwipe?-1:1,endW=W*(1+.06*Math.sin(pi*.75))
+ const beamColor=dark?tone:'#08634f'
+ function pose(ms){
+   const u=clamp(ms/280,0,1),wave=Math.sin(u*pi)
+   const amp=(1.6+2.4*u)*Math.sin(u*pi*.92+.12)
+   const pulse=Math.sin(u*pi*7)*(.35+.65*wave)
+   ctx.translate(Math.sin(ms*.155)*amp,Math.cos(ms*.21)*amp*.55)
+   ctx.rotate(dir*(.055*wave+.02*Math.sin(ms*.095)*wave))
+   ctx.scale(1+.07*pulse,1-.13*pulse)
+ }
+ function stroke(color,width,alpha){
+   ctx.globalAlpha=alpha;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke()
+ }
+ function block(x,y,w,h,r,color,alpha){
+   roundRectPath(ctx,x,y,w,h,r)
+   ctx.globalAlpha=alpha;ctx.fillStyle=color;ctx.fill()
+ }
+ function diamond(x,r,solid){
+   ctx.beginPath();ctx.moveTo(x,-r);ctx.lineTo(x+r,0)
+   ctx.lineTo(x,r);ctx.lineTo(x-r,0);ctx.closePath()
+   if(solid){
+     ctx.globalAlpha=1;ctx.fillStyle=beamColor;ctx.fill()
+     stroke(dark?'white':tone,1,1)
+   }
+ }
+ function card(w,h,charge,compression){
+   const x=-w/2,y=-h/2,a=1-compression
+   block(x,y,w,h,14,surface,1)
+   stroke(border,1,1);stroke(tone,1.5,.45+.55*charge)
+   ctx.save();ctx.scale(1,h/H)
+   block(x+18,-18,36,36,11,tone,.18*a)
+   diamond(x+36,10,false);stroke(tone,2,a)
+   block(x+68,-11,w*.25,8,4,ink,.68*a)
+   block(x+68,5,w*.16,6,3,ink,.28*a)
+   block(w*.25,-5,w*.19,10,5,tone,.9*a)
+   ctx.restore()
+   const d=5+5*charge
+   ctx.beginPath()
+   for(const i of [-1,1])for(const j of [-1,1]){
+     const X=i*(w/2-d),Y=j*(h/2-d)
+     ctx.moveTo(X-8*i,Y);ctx.lineTo(X,Y);ctx.lineTo(X,Y-8*j)
+   }
+   stroke(tone,1.6,a)
+ }
+ function beam(w,h,alpha){
+   ctx.save()
+   ctx.shadowColor=tone;ctx.shadowBlur=dark?12:6
+   block(-w/2,-h/2,w,h,1,beamColor,alpha)
+   ctx.shadowBlur=0
+   block(-w/2,-.5,w,1,0,'white',alpha)
+   ctx.restore()
+ }
+ function flash(u){
+   const eo=1-(1-u)**3,fade=1-u
+   ctx.beginPath();ctx.arc(0,0,6+34*eo,0,2*pi);stroke(beamColor,2.2*fade,fade)
+   ctx.save();ctx.rotate(eo*pi/6)
+   diamond(0,5+24*eo,false);stroke(tone,1.6*fade,fade)
+   ctx.restore()
+   ctx.beginPath()
+   for(let i=0;i<8;i++){
+     const angle=i*pi/4,x=Math.cos(angle),y=Math.sin(angle)
+     const length=i%2?34:54,head=8+length*eo,tail=5+(length+3)*eo*eo
+     ctx.moveTo(x*tail,y*tail);ctx.lineTo(x*head,y*head)
+   }
+   stroke(beamColor,2.4*fade,fade)
+   if(u<.65)diamond(0,u<.25?7+14*u:10.5*(.65-u)/.4,true)
+ }
+ return function draw(ms){
+   ctx.save();ctx.translate(cx,cy)
+   if(ms<280){
+     const u=ms/280
+     ctx.save();pose(Math.max(0,ms-22))
+     roundRectPath(ctx,-W/2,-H/2,W,H,14);stroke(tone,1.2,.24*Math.sin(u*pi))
+     ctx.restore();pose(ms);card(W,H,u,0)
+   }else if(ms<470){
+     const u=(ms-280)/190,e=u**2.6
+     const h=Math.max(2.4,H*(1-e)+2.4*e),w=W*(1+.06*Math.sin(u*pi*.75))
+     card(w,h,1,Math.min(1,u*1.7))
+     ctx.beginPath()
+     for(const y of [-1,1]){
+       const offset=y*(h/2+9*(1-e))
+       ctx.moveTo(-w/2,offset);ctx.lineTo(w/2,offset)
+     }
+     stroke(tone,.8,Math.sin(u*pi))
+     beam(w,2.4,e)
+   }else if(ms<610){
+     const u=(ms-470)/140,w=Math.max(4,endW*(1-u**2.4))
+     beam(w,2.4+2.2*Math.sin(u*pi),1)
+     diamond(-w/2,4,true);diamond(w/2,4,true)
+     if(u>.55)diamond(0,2+5*(u-.55)/.45,true)
+   }else flash((ms-610)/150)
+   ctx.restore()
+ }
+}
+function shatterRenderer(ctx,shot){
+ const {ox,oy,dark,tone}=shot
  const {shards,cracks,debris}=shatterGeometry(shot)
  const glow=ctx.createRadialGradient(ox,oy,0,ox,oy,66)
  glow.addColorStop(0,'white');glow.addColorStop(.35,'#ffcb72cc');glow.addColorStop(1,'#ff773300')
@@ -352,7 +472,6 @@ function startShatterFx(shot){
  }
  const solid=[]
  function draw(ms){
-   ctx.clearRect(0,top,startW,end-top)
    for(const s of shards){
      const age=Math.max(0,ms-s.delay),t=age/1000
      if(age>=s.life)continue
@@ -388,6 +507,23 @@ function startShatterFx(shot){
      ctx.restore()
    }
  }
+ return draw
+}
+function startShatterFx(shot){
+ stopShatterFx()
+ if(!shot||document.hidden||reducedMotion())return
+ const {rect,mode}=shot,startW=innerWidth,initialY=scrollY
+ const top=Math.max(0,rect.top-96),end=Math.min(innerHeight,rect.bottom+148)
+ const canvas=document.createElement('canvas'),dpr=Math.min(devicePixelRatio||1,2)
+ canvas.dataset.mode=mode
+ canvas.className='fxCanvas shatterCanvas';canvas.setAttribute('aria-hidden','true')
+ canvas.style.cssText='left:0;top:'+top+'px;width:'+startW+'px;height:'+(end-top)+'px'
+ canvas.width=Math.floor(startW*dpr);canvas.height=Math.floor((end-top)*dpr)
+ const ctx=canvas.getContext('2d')
+ if(!ctx){canvas.width=canvas.height=0;return}
+ ctx.scale(dpr,dpr);ctx.translate(0,-top)
+ const draw=mode==='collapse'?collapseRenderer(ctx,shot):shatterRenderer(ctx,shot)
+ const duration=mode==='collapse'?collapseDuration:shatterDuration
  let frame=0
  function cleanup(){
    cancelAnimationFrame(frame)
@@ -414,7 +550,8 @@ function startShatterFx(shot){
  const start=performance.now()
  function tick(){
    const ms=performance.now()-start
-   if(ms>=shatterDuration){cleanup();return}
+   if(ms>=duration){cleanup();return}
+   ctx.clearRect(0,top,startW,end-top)
    draw(ms)
    frame=requestAnimationFrame(tick)
  }

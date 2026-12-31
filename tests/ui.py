@@ -10,7 +10,7 @@ with sync_playwright() as driver:
       revision:()=>String(window.rev||0),setSensorActive:v=>{window.sensor=v;window.sensorChanges=(window.sensorChanges||0)+1},inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['2.3.2',41,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['2.3.3',42,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length,size:Array.from(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).slice(16,24))};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
@@ -376,7 +376,7 @@ with sync_playwright() as driver:
     page.click('#home')
     page.click('#settings')
     assert page.inner_text('main')==settings_page and page.is_visible('#settings.active')
-    titles=['通知识别','悬浮窗权限','后台弹出界面','开机自启动','付款成功页识别','通知提醒兜底','入账方式','付款弹窗时间','首页月卡 3D 视差','首页月卡时段天色','微震动触感反馈','新增支出粒子凝聚','通知栏常驻概览','模拟付款测试','识别诊断','数据备份与恢复（CSV）','识别范围','关于苹果小账本']
+    titles=['通知识别','悬浮窗权限','后台弹出界面','开机自启动','付款成功页识别','通知提醒兜底','入账方式','付款弹窗时间','首页月卡 3D 视差','首页月卡时段天色','微震动触感反馈','新增支出特效','删除条目特效','通知栏常驻概览','模拟付款测试','识别诊断','数据备份与恢复（CSV）','识别范围','关于苹果小账本']
     offsets=[settings_page.index(t) for t in titles]
     assert offsets==sorted(offsets)
     page.screenshot(path='out/settings-top.png')
@@ -420,13 +420,29 @@ with sync_playwright() as driver:
     assert '已关闭' in page.inner_text('#toggleHaptic')
     page.click('#toggleHaptic')
     assert '已开启' in page.inner_text('#toggleHaptic')
-    assert '已开启' in page.inner_text('#toggleInsertFx')
-    page.click('#toggleInsertFx')
-    assert page.evaluate("Ledger.getPref('fx_insert','1')")=='0'
-    page.evaluate("delete fxMem.fx_insert;refresh()")
-    assert '已关闭' in page.inner_text('#toggleInsertFx')
-    page.click('#toggleInsertFx')
-    assert page.evaluate("Ledger.getPref('fx_insert','0')")=='1'
+    def check_fx(kind,mode,label):
+        selected=page.locator(f'#{kind}FxRow .skyChip.active')
+        assert selected.all_text_contents()==[label] and selected.get_attribute(f'data-{kind}-fx')==mode
+    check_fx('insert','1','粒子凝聚')
+    check_fx('delete','collapse','几何坍缩')
+    assert page.evaluate("deleteFxMode()")=='collapse'
+    for kind,mode,label in [('insert','0','关闭'),('insert','1','粒子凝聚'),
+                            ('delete','shatter','炸裂粉碎'),('delete','off','关闭'),('delete','collapse','几何坍缩')]:
+        page.click(f'#{kind}FxRow [data-{kind}-fx="{mode}"]')
+        check_fx(kind,mode,label)
+        assert page.evaluate("key=>Ledger.getPref(key,'')",'fx_'+kind)==mode
+        page.evaluate("key=>{delete fxMem[key];refresh()}",'fx_'+kind)
+        check_fx(kind,mode,label)
+    page.evaluate("setDeleteFx('invalid');setInsertFx('invalid')")
+    assert page.evaluate("Ledger.getPref('fx_delete')==='collapse'&&Ledger.getPref('fx_insert')==='1'")
+    page.set_viewport_size(dict(width=320,height=700))
+    for scheme in ('dark','light'):
+        page.emulate_media(color_scheme=scheme)
+        page.evaluate('syncTheme()')
+        assert page.evaluate("""document.documentElement.scrollWidth<=320 &&
+          [...document.querySelectorAll('#insertFxRow,#deleteFxRow,.skyChips,.skyChip')].every(el=>
+            el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().right<=320)""")
+    page.set_viewport_size(dict(width=390,height=844))
     page.locator('#exportBox').scroll_into_view_if_needed()
     page.click('#exportCsv')
     assert page.evaluate('window.exported')==1
@@ -457,7 +473,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','2.3.2','Build 41','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','2.3.3','Build 42','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -528,7 +544,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v2.3.2' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v2.3.3' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -1360,7 +1376,8 @@ with sync_playwright() as driver:
           Ledger.remove=id=>{deleteRows=deleteRows.filter(r=>r[0]!==id);return true}
           go(0)
         }""",n)
-    def exploding():
+    def exploding(mode='collapse'):
+        assert page.locator(f'.shatterCanvas[data-mode="{mode}"]').count()==1
         assert page.evaluate("""()=>{
           window.surface=document.querySelector('.shatterCanvas')
           if(!surface||!cancelShatter||document.querySelectorAll('.shatterCanvas').length!==1)return false
@@ -1382,7 +1399,8 @@ with sync_playwright() as driver:
         page.wait_for_function("""()=>!document.querySelector('.shatterCanvas') &&
           !surface.width && !surface.height && cancelShatter===null""",timeout=1600 if natural else 400)
         if natural:
-            assert page.evaluate('elapsed>520&&elapsed<1100'), page.evaluate('elapsed')
+            duration=760 if page.evaluate('surface.dataset.mode')=='collapse' else 680
+            assert duration-120<page.evaluate('elapsed')<duration+300, page.evaluate('elapsed')
     def confirm_delete():
         page.tap('#delete')
         assert page.inner_text('#delete')=='确认删除'
@@ -1416,8 +1434,61 @@ with sync_playwright() as driver:
     confirm_delete()
     assert page.evaluate("tab===1&&!deleteRows.length&&!document.querySelector('.shatterCanvas')&&cancelShatter===null")
 
-    # Bypass gesture delays to exercise two confirmations within one frame.
     page.evaluate("""()=>{window.erase=id=>{edit(id);removeBill();removeBill()}}""")
+    # Sample exact frames independently of the real-time gesture tests above.
+    for scheme in ('dark','light'):
+        page.emulate_media(color_scheme=scheme)
+        page.evaluate("syncTheme()")
+        seed_delete(3)
+        page.wait_for_timeout(200)
+        page.evaluate("""()=>{
+          window.savedNow=performance.now
+          window.fxTime=0
+          performance.now=()=>fxTime
+          erase(1)
+        }""")
+        exploding()
+        bounds={}
+        shots={140:'act1',440:'line',650:'pop'}
+        for ms in (140,420,440,470,540,600,650,660):
+            width,height=page.evaluate("""ms=>new Promise(resolve=>{
+              fxTime=ms
+              requestAnimationFrame(()=>{
+                const {width:w,height:h}=surface
+                const pixels=surface.getContext('2d').getImageData(0,0,w,h).data
+                let left=w,right=-1,top=h,bottom=-1
+                for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+                  if(pixels[(y*w+x)*4+3]<32)continue
+                  left=Math.min(left,x);right=Math.max(right,x)
+                  top=Math.min(top,y);bottom=y
+                }
+                resolve([right-left+1,bottom-top+1])
+              })
+            })""",ms)
+            assert width>0 and height>0,(scheme,ms,width,height)
+            bounds[ms]=(width,height)
+            if ms in shots and scheme=='light':
+                page.screenshot(path=f'out/collapse-{shots[ms]}.png')
+        assert bounds[420][1]<bounds[140][1] and bounds[470][1]<bounds[140][1]*.25,bounds
+        assert bounds[540][0]<bounds[470][0]*.9 and bounds[600][0]<bounds[470][0]*.25,bounds
+        page.evaluate('fxTime=760')
+        released()
+        page.evaluate('performance.now=savedNow;delete window.savedNow')
+    seed_delete()
+    page.evaluate("setDeleteFx('shatter');erase(1)")
+    exploding('shatter')
+    released(True)
+    page.evaluate("setDeleteFx('off')")
+    assert page.evaluate("""()=>{
+      const observer=new MutationObserver(()=>{})
+      observer.observe(document.body,{childList:true})
+      erase(2)
+      const created=observer.takeRecords().some(r=>[...r.addedNodes].some(n=>n.matches&&n.matches('.shatterCanvas')))
+      observer.disconnect()
+      return !created&&!deleteRows.length&&$('toast').textContent==='已删除'&&cancelShatter===null
+    }""")
+    page.evaluate("setDeleteFx('collapse')")
+    # Bypass gesture delays to exercise two confirmations within one frame.
     seed_delete()
     assert page.evaluate("""()=>{
       erase(1)
