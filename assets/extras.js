@@ -172,7 +172,7 @@ function statsPanel(cats,counts,out,rows){
  }).join('')
  return '<section '+statAttrs('donut')+'><div class="donut"><svg viewBox="0 0 140 140" aria-hidden="true"><circle cx="70" cy="70" r="'+r+'" fill="none" stroke="var(--surface-soft)" stroke-width="18"/>'+rings+'</svg><div class="donutCenter"><small>支出合计</small><b data-cents="'+out+'">¥'+fmtMoney(out)+'</b></div></div><div class="legend">'+top+'</div></section>'+dailyTrend(rows)+'<div '+statAttrs('bars')+'>'+bars+'</div>'
 }
-const APP_FALLBACK=['2.0.0',36,'cn.pingguo.ledger']
+const APP_FALLBACK=['2.1.0',37,'cn.pingguo.ledger']
 const APP_AUTHOR='Yukai Ping',APP_EMAIL='pingyukai@foxmail.com'
 let copyTimer
 function appMeta(){

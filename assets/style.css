@@ -64,7 +64,14 @@ nav button{color:var(--sub);flex-direction:column;gap:2px;font-size:12px;min-wid
 .add,.primary{background:var(--green);font-size:15.5px;color:#fff;border-radius:26px;font-weight:700;padding:0 24px;min-height:48px}
 .dark .primary{color:#0b241c}
 .add{background:var(--lime);color:var(--lime-ink);white-space:nowrap;padding-inline:clamp(12px,calc(20vw - 52px),24px);box-shadow:0 4px 14px #72b34633}
-.bill{width:100%;text-align:left;min-height:70px;gap:12px;padding:4px 0}
+.bill{transition:background .15s;width:100%;text-align:left;min-height:70px;gap:12px;padding:4px 0}
+.fxCanvas{position:fixed;pointer-events:none;z-index:20}
+.bill.condensing{min-height:0;padding:0;overflow:hidden;transition:none}
+.bill+.bill.condensing{border-top:0;box-shadow:inset 0 1px var(--line-soft)}
+@media(prefers-reduced-motion:reduce){
+ .fxCanvas{display:none}
+ .bill,main{transition:none;animation:none}
+}
 .bill+.bill{border-top:1px solid var(--line-soft)}
 .bill span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .bill small{display:block;margin-top:2px;font-weight:400}

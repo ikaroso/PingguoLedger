@@ -50,8 +50,25 @@ public class Home extends Activity implements SensorEventListener {
    super.onSaveInstanceState(state);
    if(pendingPng!=null)state.putString("poster",pendingPng.getName());
  }
+ private boolean pendingOpenLedger,suppressPromptOnResume;
+ private long pendingLedgerStamp;
+ private synchronized void queueLedger(long stamp){
+   pendingLedgerStamp=stamp;pendingOpenLedger=true;
+ }
+ void openLedger(long stamp){
+   queueLedger(stamp);
+   web.evaluateJavascript("window.syncResume && syncResume()",null);
+ }
  private void captureIntent(Intent intent){
    if(intent==null)return;
+   if(intent.getBooleanExtra("open_ledger",false)){
+     // The JS bridge can consume the navigation before onResume.
+     pendingReviewId=0;
+     suppressPromptOnResume=true;
+     queueLedger(intent.getLongExtra("bill_stamp",-1L));
+     intent.removeExtra("open_ledger");intent.removeExtra("bill_stamp");
+     return;
+   }
    long id=intent.getLongExtra("review_id",0);
    if(id>0)pendingReviewId=id;
  }
@@ -134,9 +151,10 @@ public class Home extends Activity implements SensorEventListener {
    super.onResume();
    resumed=true;web.onResume();syncSensor();
    if(!Diagnostics.notifications)Receipts.rebind(this);
-   web.evaluateJavascript("window.syncResume && syncResume()",null);
+   if(suppressPromptOnResume||!Prompt.receiptVisible())web.evaluateJavascript("window.syncResume && syncResume()",null);
    long reviewId=pendingReviewId;pendingReviewId=0;
-   Prompt.resume(this,reviewId);
+   Prompt.resume(this,reviewId,suppressPromptOnResume);
+   suppressPromptOnResume=false;
  }
  protected void onPause(){
    resumed=false;syncSensor();web.onPause();
@@ -248,6 +266,7 @@ public class Home extends Activity implements SensorEventListener {
    if(code==125)web.evaluateJavascript("window.syncResume && syncResume()",null);
  }
  protected void onDestroy(){
+   Prompt.dismissOwned(this);
    batch=null;destroying=true;resumed=false;syncSensor();unregisterReceiver(powerChange);stopSound();
    if(web.getParent() instanceof ViewGroup)((ViewGroup)web.getParent()).removeView(web);
    web.destroy();super.onDestroy();
@@ -340,8 +359,18 @@ public class Home extends Activity implements SensorEventListener {
      }
    });}
    @JavascriptInterface public void haptic(int style){runOnUiThread(()->vibrate(style));}
+   @JavascriptInterface public String takeOpenLedger(){
+     synchronized(Home.this){
+       if(!pendingOpenLedger)return "";
+       pendingOpenLedger=false;
+       return String.valueOf(pendingLedgerStamp);
+     }
+   }
+   @JavascriptInterface public String takeFreshExpenses(long start,long end,boolean clearAll){
+     return book.takeFreshExpenses(start,end,clearAll);
+   }
    private boolean allowedPref(String key){
-     return "fx_card".equals(key)||"fx_haptic".equals(key)||"fx_sky".equals(key);
+     return "fx_insert".equals(key)||"fx_card".equals(key)||"fx_haptic".equals(key)||"fx_sky".equals(key);
    }
    @JavascriptInterface public String getPref(String key,String def){
      if(!allowedPref(key))return def==null?"":def;

@@ -114,6 +114,21 @@ public class Check {
      expect(read(old+bad,"UTF-8",db).errors==1);
  }
  public static void main(String[] args)throws Exception{
+   long now=800000000L;
+   FreshExpenses q=new FreshExpenses("bad,9:1:0,2:x:3,1:2,0:3:800000000,4:5:800000001",now);
+   expect(q.encode().isEmpty());
+   for(int i=1;i<=4;i++)q.add(i,i*10,now);
+   expect(q.encode().equals("2:20:800000000,3:30:800000000,4:40:800000000"));
+   q.add(2,50,now);
+   expect(q.encode().equals("3:30:800000000,4:40:800000000,2:50:800000000"));
+   q=new FreshExpenses(q.encode(),now);
+   expect(q.take(0,30).equals("[]"));
+   expect(q.take(30,50).equals("[3, 4]"));
+   expect(q.take(30,50).equals("[]"));
+   expect(q.take(50,51).equals("[2]"));
+   q.add(1,1,now);q.add(2,2,now);q.remove(1);
+   expect(new FreshExpenses(q.encode(),now+604800001).encode().isEmpty());
+   expect(q.take(0,3).equals("[2]"));
    roundTrip();
    reminder("支付成功¥12,34元",0);
    for(String key:new String[]{"优惠","立减","折扣","抵扣","满减","红包","积分"})

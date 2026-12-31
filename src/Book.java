@@ -60,8 +60,29 @@ class Book extends SQLiteOpenHelper {
      if(st.executeUpdateDelete()>0)inboxChanged();
    }
  }
+ private static final String FRESH="fresh_expenses";
+ private FreshExpenses freshQueue(){
+   return new FreshExpenses(prefs.getString(FRESH,""),System.currentTimeMillis());
+ }
+ private void storeFresh(String value){
+   if(!value.equals(prefs.getString(FRESH,"")))prefs.edit().putString(FRESH,value).apply();
+ }
+ private void markFresh(long id,long stamp){
+   if("0".equals(prefs.getString("fx_insert","1")))return;
+   FreshExpenses queue=freshQueue();
+   queue.add(id,stamp,System.currentTimeMillis());
+   storeFresh(queue.encode());
+ }
+ synchronized String takeFreshExpenses(long start,long end,boolean clearAll){
+   if(clearAll){storeFresh("");return "[]";}
+   FreshExpenses queue=freshQueue();
+   String ids=queue.take(start,end);
+   storeFresh(queue.encode());
+   return ids;
+ }
  synchronized boolean remove(long id){
    if(getWritableDatabase().delete("bills","id=?",new String[]{""+id})!=1)return false;
+   FreshExpenses queue=freshQueue();queue.remove(id);storeFresh(queue.encode());
    dataRevision.incrementAndGet();
    return true;
  }
@@ -80,13 +101,15 @@ class Book extends SQLiteOpenHelper {
    return (int)DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT count(*) FROM inbox",null);
  }
  synchronized boolean resolve(Inbox.Item item,boolean record,long cents,String category,String note){
+   long rowId=-1;
    SQLiteDatabase db=getWritableDatabase();
    db.beginTransaction();
    try{
      db.execSQL("INSERT INTO handled SELECT source,stamp,token,CASE WHEN known=0 THEN ? ELSE cents END,MAX(known,?) FROM inbox WHERE id=?",new Object[]{record?cents:0L,record?1:0,item.id});
      if(db.delete("inbox","id=?",new String[]{""+item.id})!=1)return false;
      if(record&&cents>=0){
-       if(!writeBill(0,-cents,category,note,item.source,item.stamp))return false;
+       rowId=writeBill(0,-cents,category,note,item.source,item.stamp);
+       if(rowId<0)return false;
        long now=System.currentTimeMillis();
        if(cents>0&&Math.abs(now-item.stamp)<60000){
          db.delete("recent","seen<? OR seen>?",new String[]{""+(now-60000),""+now});
@@ -95,7 +118,7 @@ class Book extends SQLiteOpenHelper {
      }
      db.setTransactionSuccessful();
    }finally{db.endTransaction();}
-   if(record&&cents>=0)dataRevision.incrementAndGet();
+   if(rowId>0){markFresh(rowId,item.stamp);dataRevision.incrementAndGet();}
    inboxChanged();
    Prompt.cancelNotice(item.id);
    return true;
@@ -154,6 +177,7 @@ class Book extends SQLiteOpenHelper {
  private boolean record(String source,Rule.Result result,long stamp,long token){
    long cents=result.cents;
    boolean fresh,cleaned;
+   long rowId=-1;
    long now=System.currentTimeMillis();
    SQLiteDatabase db=getWritableDatabase();
    db.beginTransaction();
@@ -162,33 +186,36 @@ class Book extends SQLiteOpenHelper {
      String[] args={source,""+cents};
      try(Cursor c=db.rawQuery("SELECT 1 FROM recent WHERE source=? AND cents=?",args)){
        fresh=!c.moveToFirst();
-       if(fresh&&!writeBill(0,-cents,result.category,"",source,stamp))throw new SQLiteException();
+       if(fresh)rowId=writeBill(0,-cents,result.category,"",source,stamp);
+       if(fresh&&rowId<0)throw new SQLiteException();
      }
      db.delete("recent","source=? AND cents=?",args);
      db.execSQL("INSERT INTO recent VALUES(?,?,?)",new Object[]{source,cents,now});
      cleaned=db.delete("inbox","review=0 AND known=0 AND source=? AND stamp BETWEEN ? AND ? AND (token=? OR token=0 OR ?='0')",new String[]{source,""+(stamp-10000),""+(stamp+10000),""+token,""+token})>0;
      db.setTransactionSuccessful();
    }finally{db.endTransaction();}
-   if(fresh)dataRevision.incrementAndGet();
+   if(fresh){if(cents>=0)markFresh(rowId,stamp);dataRevision.incrementAndGet();}
    if(cleaned)inboxChanged();
    Prompt.sync();
    return fresh;
  }
  synchronized boolean save(long id,long cents,String category,String note,String source,long stamp){
-   if(!writeBill(id,cents,category,note,source,stamp))return false;
+   long rowId=writeBill(id,cents,category,note,source,stamp);
+   if(rowId<0)return false;
+   if(id==0&&cents<=0)markFresh(rowId,stamp);
    dataRevision.incrementAndGet();
    return true;
  }
- private boolean writeBill(long id,long cents,String category,String note,String source,long stamp){
-   if(category==null||note==null||source==null)return false;
+ private long writeBill(long id,long cents,String category,String note,String source,long stamp){
+   if(id<0||category==null||note==null||source==null)return -1;
    category=category.trim();
    if(category.isEmpty())category="其他";
-   if(cents>999999999||cents< -999999999||category.length()>12||note.length()>80||stamp<0||stamp>253402300799999L||source.trim().isEmpty()||source.length()>16)return false;
+   if(cents>999999999||cents< -999999999||category.length()>12||note.length()>80||stamp<0||stamp>253402300799999L||source.trim().isEmpty()||source.length()>16)return -1;
    ContentValues v=new ContentValues();
    v.put("cents",cents);v.put("category",category);v.put("note",note);v.put("stamp",stamp);
-   if(id>0)return getWritableDatabase().update("bills",v,"id=?",new String[]{""+id})==1;
+   if(id>0)return getWritableDatabase().update("bills",v,"id=?",new String[]{""+id})==1?id:-1;
    v.put("uid",Csv.uuid());v.put("source",source);v.put("created",System.currentTimeMillis());
-   return getWritableDatabase().insertOrThrow("bills",null,v)>0;
+   return getWritableDatabase().insert("bills",null,v);
  }
  int countBills(){
    return (int)DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT count(*) FROM bills",null);

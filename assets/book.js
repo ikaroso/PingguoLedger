@@ -75,7 +75,7 @@ const shift=n=>new Date(month.getFullYear(),month.getMonth()+n,1)
 function move(n){haptic(0);limit=50;month=shift(n);refresh()}
 function jumpToday(){haptic(0);month=new Date();month.setDate(1);month.setHours(0,0,0,0);limit=50;refresh()}
 function setStatsView(v){haptic(0);statsView=v;refresh()}
-function go(n){if(tab!==n)haptic(0);limit=50;diagLimit=50;draftWait=null;draftClose=null;query='';tab=n;refresh();window.scrollTo(0,0)}
+function go(n){if(tab!==n)haptic(0);limit=50;diagLimit=50;draftWait=null;draftClose=null;query='';tab=n;window.scrollTo(0,0);refresh()}
 function back(){if($('sheet').open){$('sheet').close();return true}if(tab){go(tab>=3&&tab!==5?2:0);return true}return false}
 let selectedMonth,renderedState='',renderedRev='',resumePending=false
 const revision=()=>Ledger.revision?Ledger.revision():''
@@ -89,7 +89,20 @@ function updateStatus(){
  if(waiting)$('home').innerHTML+='<span class="pendingBadge" aria-label="'+waiting+' 笔待确认">'+(waiting>99?'99+':waiting)+'</span>'
  return {a,b,waiting,rev,state:[a,b,review,day(new Date()),new Date().getTimezoneOffset(),currentSkyKey()].join('|')}
 }
+function openRequestedLedger(){
+ const stamp=Ledger.takeOpenLedger?Ledger.takeOpenLedger():''
+ if(stamp==='')return false
+ resumePending=false
+ if(sheet.open)sheet.close()
+ if(+stamp>=0){
+   const date=new Date(+stamp)
+   month=new Date(date.getFullYear(),date.getMonth(),1)
+ }
+ go(0)
+ return true
+}
 function syncResume(){
+ if(openRequestedLedger())return
  const status=updateStatus()
  if($('sheet').open){resumePending=true;return}
  if(tab>1||status.state!==renderedState||status.rev!==renderedRev)refresh(status)
@@ -98,6 +111,8 @@ $('sheet').addEventListener('close',()=>{
  if(resumePending){resumePending=false;syncResume()}
 })
 function refresh(status=updateStatus()){
+ clearTimeout(searchTimer)
+ stopInsertFx()
  stopStatAnimations()
  renderedState=status.state;renderedRev=status.rev
  disconnectPoster()
@@ -335,7 +350,14 @@ function save(){
  if(!/^\d{1,7}(\.\d{1,2})?$/.test(val)||(sign>0?Number(val)<=0:Number(val)<0)){$('err').textContent=sign>0?'请输入大于 0 的金额，最多两位小数':'请输入有效金额（支出支持 0 元留痕）';return}
  if(!isFinite(+t)||+t<0||+t>253402300799999||t.getFullYear()<1970||t.getFullYear()>9999){$('err').textContent='请检查日期和时间';return}
  const cents=sign*toCents(val),memo=current&&$('note').value===origNote?current[3]:autoAmount?quickNote().memo:$('note').value.trim()
+ let previous=null
+ if(!current&&cents<=0&&!Ledger.takeFreshExpenses){
+   const start=new Date(t.getFullYear(),t.getMonth(),1)
+   const list=+start===+month?rows:JSON.parse(Ledger.rows(+start,+new Date(t.getFullYear(),t.getMonth()+1,1)))
+   previous={month:+start,ids:new Set(list.map(r=>r[0]))}
+ }
  if(Ledger.save(current?current[0]:0,cents,category,memo,+t)){
+ beforeExpense=previous
  month=new Date(t.getFullYear(),t.getMonth(),1);done(current?'修改成功':'记账成功',cents,memo||category)
  }else $('err').textContent='保存失败，请检查存储空间'
 }
@@ -352,5 +374,5 @@ sheet.addEventListener('click',e=>{
  backdropDown=false
 })
 for(const name of ['close','pointercancel'])sheet.addEventListener(name,()=>{backdropDown=false})
-refresh()
+if(!openRequestedLedger())refresh()
 

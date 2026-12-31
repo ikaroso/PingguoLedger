@@ -10,7 +10,7 @@ with sync_playwright() as driver:
       revision:()=>String(window.rev||0),setSensorActive:v=>{window.sensor=v;window.sensorChanges=(window.sensorChanges||0)+1},inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['2.0.0',36,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['2.1.0',37,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length,size:Array.from(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).slice(16,24))};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
@@ -19,7 +19,20 @@ with sync_playwright() as driver:
       suggest:(s,h)=>s.includes('山姆')?'购物':s.includes('KFC')?(h>=17?'餐饮·晚餐':'餐饮·早餐'):'其他',
       simulate:(c,m,v)=>JSON.stringify(m<2?[Math.round(v*100),'识别成功','交通']:[0,'金额隐藏','']),diagnostics:()=>JSON.stringify([true,true,[]]),clearDiagnostics:()=>{},enabled:()=>true,rows:(start,end)=>JSON.stringify(data.filter(x=>x[5]>=start&&x[5]<end)),
       save:(id,n,c,s,t)=>{data=data.filter(x=>x[0]!=id);data.push([id||++seq,n,c,s,'手动',t]);return true},
-      remove:id=>{data=data.filter(x=>x[0]!=id);return true}}""")
+      remove:id=>{data=data.filter(x=>x[0]!=id);return true}}
+    if(window.name==='cold-ledger'){
+      const stamp=+new Date(2025,5,14,12)
+      let target=String(stamp),pending=true
+      window.coldQueries=[]
+      Ledger.takeOpenLedger=()=>{const v=target;target='';return v}
+      Ledger.takeFreshExpenses=(a,b,clear)=>{
+        coldQueries.push([a,b,clear])
+        const found=pending&&a<=stamp&&stamp<b&&!clear
+        if(found||clear)pending=false
+        return found?'[45]':'[]'
+      }
+      Ledger.rows=()=>JSON.stringify([[45,-100,'交通','公交','微信',stamp]])
+    }""")
     page.set_default_timeout(3000)
     page.clock.set_fixed_time('2026-12-30T12:00:00+08:00')
     page.goto((Path(__file__).resolve().parents[1]/'assets/index.html').as_uri())
@@ -162,7 +175,7 @@ with sync_playwright() as driver:
     page.click('#home')
     page.click('#settings')
     assert page.inner_text('main')==settings_page and page.is_visible('#settings.active')
-    titles=['通知识别','悬浮窗权限','后台弹出界面','开机自启动','付款成功页识别','通知提醒兜底','入账方式','付款弹窗时间','首页月卡 3D 视差','首页月卡时段天色','微震动触感反馈','模拟付款测试','识别诊断','数据备份与恢复（CSV）','识别范围','关于苹果小账本']
+    titles=['通知识别','悬浮窗权限','后台弹出界面','开机自启动','付款成功页识别','通知提醒兜底','入账方式','付款弹窗时间','首页月卡 3D 视差','首页月卡时段天色','微震动触感反馈','新增支出粒子凝聚','模拟付款测试','识别诊断','数据备份与恢复（CSV）','识别范围','关于苹果小账本']
     offsets=[settings_page.index(t) for t in titles]
     assert offsets==sorted(offsets)
     page.screenshot(path='out/settings-top.png')
@@ -181,6 +194,13 @@ with sync_playwright() as driver:
     assert '已关闭' in page.inner_text('#toggleHaptic')
     page.click('#toggleHaptic')
     assert '已开启' in page.inner_text('#toggleHaptic')
+    assert '已开启' in page.inner_text('#toggleInsertFx')
+    page.click('#toggleInsertFx')
+    assert page.evaluate("Ledger.getPref('fx_insert','1')")=='0'
+    page.evaluate("delete fxMem.fx_insert;refresh()")
+    assert '已关闭' in page.inner_text('#toggleInsertFx')
+    page.click('#toggleInsertFx')
+    assert page.evaluate("Ledger.getPref('fx_insert','0')")=='1'
     page.locator('#exportBox').scroll_into_view_if_needed()
     page.click('#exportCsv')
     assert page.evaluate('window.exported')==1
@@ -211,7 +231,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','2.0.0','Build 36','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','2.1.0','Build 37','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -282,7 +302,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v2.0.0' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v2.1.0' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -730,6 +750,128 @@ with sync_playwright() as driver:
     }""")
     page.evaluate("month=new Date(2027,0,1);refresh()")
     assert '未开始' in page.inner_text('.insightStats') and '0 天' in page.inner_text('.miniStat.state-ok, .miniStat .state-ok')
+    # Expense effects with and without the native queue.
+    page.evaluate('''()=>{
+      window.fxRows=[];let seq=0
+      Ledger.rows=(a,b)=>JSON.stringify(fxRows.filter(r=>r[5]>=a&&r[5]<b))
+      Ledger.save=(id,n,c,note,t)=>{
+        fxRows=fxRows.filter(r=>r[0]!==id)
+        fxRows.unshift([id||++seq,n,c,note,'手动',t])
+        return true
+      }
+      month=new Date(2026,11,1);go(0)
+      window.submitBill=(id,income)=>{
+        edit(id);choose(income?1:-1);$('value').value='12';save()
+      }
+      window.playFresh=ids=>{window.fresh=ids;go(0)}
+    }''')
+    def running(count):
+        assert page.evaluate('''n=>{
+          window.surface=document.querySelector('.fxCanvas')
+          window.fxStart=performance.now()
+          window.fxSize=[surface.clientWidth,surface.clientHeight]
+          const watch=new MutationObserver(()=>{
+            if(surface.isConnected)return
+            window.fxDuration=Math.round(performance.now()-fxStart)
+            watch.disconnect()
+          })
+          watch.observe(document.body,{childList:true})
+          window.animated=[...document.querySelectorAll('.bill.condensing')]
+          return surface && surface.height>0 && surface.clientHeight<innerHeight &&
+            animated.length===n && animated.every(el=>el.style.opacity!=='')
+        }''',count)
+    def cleaned():
+        assert page.evaluate('''()=>!document.querySelector('.fxCanvas') &&
+          !surface.width && !surface.height && animated.every(el=>!el.hasAttribute('style') &&
+            !el.classList.contains('condensing') && (!el.isConnected||getComputedStyle(el).opacity==='1'))''')
+    def finished():
+        page.wait_for_selector('.fxCanvas',state='detached')
+        count,size,duration=page.evaluate('[animated.length,fxSize,fxDuration]')
+        print('Insertion:',count,'rows, canvas CSS px',size,'observed ms',duration)
+        assert duration>=650+(count-1)*130
+        cleaned()
+    page.evaluate('submitBill(0,false)')
+    running(1)
+    finished()
+    # A hidden save must survive both visibility and modal deferral.
+    page.evaluate('''()=>{
+      Object.defineProperty(document,'hidden',{value:true,configurable:true})
+      submitBill(0,false)
+      sheet.showModal()
+      delete document.hidden
+      document.dispatchEvent(new Event('visibilitychange'))
+    }''')
+    assert not page.locator('.fxCanvas').count()
+    page.evaluate('sheet.close()')
+    page.wait_for_selector('.fxCanvas')
+    running(1)
+    assert page.evaluate("animated[0].dataset.id==='2'")
+    finished()
+    page.evaluate('refresh()')
+    assert not page.locator('.fxCanvas').count()
+    for scheme,expected in [('light',['#135e4d','#e5a63e']),('dark',['#68efbd','#fff6bf','#fffdf1'])]:
+        page.emulate_media(color_scheme=scheme)
+        assert page.evaluate('''expected=>{
+          syncTheme()
+          const el=document.querySelector('.bill'),cloud=expenseCloud(el,el.getBoundingClientRect())
+          return expected.every(color=>cloud.some(p=>p.color===color)) &&
+            cloud.every(p=>p.size>=1.4&&p.size<=3.1)
+        }''',expected)
+    page.emulate_media(color_scheme='light')
+    for args in ('1,false','0,true'):
+        page.evaluate('submitBill('+args+')')
+        assert not page.locator('.fxCanvas').count()
+    page.evaluate('''()=>{
+      const stamp=+new Date(2026,10,15)
+      fxRows=Array.from({length:18},(_,i)=>[i+1,-100,'交通','公交','微信',stamp-i])
+      window.takeCalls=[]
+      Ledger.takeFreshExpenses=(a,b,clear)=>{
+        takeCalls.push([a,b,clear])
+        const result=clear?[]:window.fresh||[]
+        window.fresh=[]
+        return JSON.stringify(result)
+      }
+      Ledger.takeOpenLedger=()=>{const stamp=window.destination||'';window.destination='';return stamp}
+      go(2);query='abc';window.destination=String(stamp);window.fresh=[1];syncResume()
+    }''')
+    assert page.evaluate("tab===0&&!query&&+month===+new Date(2026,10,1)&&!destination")
+    running(1)
+    finished()
+    page.evaluate('playFresh([3,2,1])')
+    running(3)
+    assert page.evaluate("animated.map(el=>el.dataset.id).join()")== '1,2,3'
+    finished()
+    page.evaluate('playFresh([17])')
+    running(1)
+    assert page.evaluate("scrollY>0")
+    finished()
+    for action in ['window.scrollBy(0,100)', 'refresh()', "document.dispatchEvent(new Event('visibilitychange'))",
+                   'edit(1)', 'animated[0].remove()', 'go(2)']:
+        page.evaluate('playFresh([1])')
+        running(1)
+        page.evaluate(action)
+        page.wait_for_timeout(70)
+        cleaned()
+        page.evaluate('if(sheet.open)sheet.close()')
+    page.evaluate("toggleFx('fx_insert');playFresh([1])")
+    assert page.evaluate("takeCalls.at(-1)[2]&&!fresh.length&&!document.querySelector('.fxCanvas')")
+    page.evaluate("toggleFx('fx_insert')")
+    page.emulate_media(reduced_motion='reduce')
+    page.evaluate('playFresh([1])')
+    assert page.evaluate("takeCalls.at(-1)[2]&&!fresh.length&&!document.querySelector('.fxCanvas')")
+    page.emulate_media(reduced_motion='no-preference')
+    page.evaluate("fresh=[1];query='公交';renderRows()")
+    assert page.evaluate("!fresh.length&&!document.querySelector('.fxCanvas')")
+    # Cold start consumes the destination before the initial month query.
+    page.emulate_media(reduced_motion='no-preference')
+    page.evaluate("window.name='cold-ledger'")
+    page.reload()
+    assert page.evaluate("tab===0&&+month===+new Date(2025,5,1)&&coldQueries.length===1&&coldQueries[0][0]===+month")
+    running(1)
+    page.evaluate('syncResume()')
+    finished()
+    page.evaluate("go(2);Ledger.takeOpenLedger=()=>'-1';syncResume()")
+    assert page.evaluate("tab===0&&+month===+new Date(2025,5,1)&&!document.querySelector('.fxCanvas')")
     assert not errors, errors
     print('UI tests passed')
     browser.close()

@@ -125,8 +125,7 @@ final class Prompt {
      main.postDelayed(retryTask,250);
    });
  }
- static void resume(Home h){resume(h,0);}
- static void resume(Home h,long reviewId){
+ static void resume(Home h,long reviewId,boolean suppress){
    init(h);foreground=h;
    main.post(()->{
      if(foreground!=h)return;
@@ -136,12 +135,17 @@ final class Prompt {
        dialog=null;showing=0;shownValue=null;shownCategory=null;shownInfo=null;
        try{stale.dismiss();}catch(RuntimeException ignored){}
      }
+     if(suppress)return;
      if(reviewId>0)show(true,false,reviewId,0);
      else show(false,false,0,0);
    });
  }
+ static boolean receiptVisible(){return dialog!=null&&showing==0;}
  static void pause(Home h){
    if(foreground==h)foreground=null;
+   dismissOwned(h);
+ }
+ static void dismissOwned(Home h){
    if(dialog!=null&&dialog.getOwnerActivity()==h)dialog.dismiss();
  }
  static void later(long id){
@@ -248,7 +252,7 @@ final class Prompt {
    if(enabled(app))main.postDelayed(previewTask,delay());
  }
  static void refresh(){
-   if(foreground!=null)foreground.web.evaluateJavascript("window.syncResume && syncResume()",null);
+   if(foreground!=null&&!receiptVisible())foreground.web.evaluateJavascript("window.syncResume && syncResume()",null);
  }
  static void sync(){
    main.post(()->{
@@ -424,7 +428,7 @@ final class Prompt {
    later.setBackground(ripple(rippleTint,null,dp));
    confirm.setBackground(ripple(0x33ffffff,round(green,dp*2),dp*2));
    boolean[] focused={home!=null};
-   boolean[] closedByUser={false};
+   boolean[] closedByUser={false},enteringLedger={false};
    for(TextView action:new TextView[]{ignore,later,confirm}){
      action.setGravity(Gravity.CENTER);
      action.setOnClickListener(v->{closedByUser[0]=true;d.dismiss();});
@@ -442,6 +446,7 @@ final class Prompt {
    long retryTarget=preview?-1:-item.id;
    d.setOnDismissListener(x->{
      if(dialog==d){
+       boolean receipt=receiptVisible();
        dialog=null;showing=0;shownValue=null;shownCategory=null;shownInfo=null;
        if(!preview){
          if(focused[0]||closedByUser[0]){
@@ -458,6 +463,8 @@ final class Prompt {
            return;
          }
        }
+       if(enteringLedger[0])return;
+       if(receipt)refresh();
        main.post(()->attempt(0,0,false));
      }
    });
@@ -543,8 +550,7 @@ final class Prompt {
      closedByUser[0]=true;
      interacting[0]=true;
      showing=0;
-     receipt(d,form,scroll,book,item,cents,chosen,memo,preview,dp,dark);
-     if(!preview)refresh();
+     receipt(d,form,scroll,book,item,cents,chosen,memo,preview,dp,dark,enteringLedger);
    });
  }
  static void success(String title,long cents,String category,String note){
@@ -555,7 +561,7 @@ final class Prompt {
    });
  }
  private static void receipt(Dialog d,LinearLayout form,ScrollView scroll,Book book,Inbox.Item item,
-                             long cents,String category,String note,boolean preview,int dp,boolean dark){
+                             long cents,String category,String note,boolean preview,int dp,boolean dark,boolean[] enteringLedger){
    Context context=form.getContext();
    android.view.inputmethod.InputMethodManager keyboard=context.getSystemService(android.view.inputmethod.InputMethodManager.class);
    if(keyboard!=null)keyboard.hideSoftInputFromWindow(form.getWindowToken(),0);
@@ -574,9 +580,31 @@ final class Prompt {
    String source=item.source+(note.isEmpty()?"":" · "+category);
    TextView summary=label(context,source+" · 本月已支出 ¥"+displayAmount(book.monthSpent()),sub,14,false);
    summary.setGravity(Gravity.CENTER);summary.setPadding(0,dp/2,0,0);form.addView(summary);
-   form.setOnClickListener(v->d.dismiss());
+   LinearLayout actions=new LinearLayout(context);
+   actions.setGravity(Gravity.CENTER_VERTICAL);
+   actions.setPadding(0,dp,0,0);
+   TextView close=label(context,"关闭",sub,15,false);
+   TextView enter=label(context,"进入小账本",dark?0xff092c22:0xffffffff,16,true);
+   close.setBackground(ripple(0x22888888,null,dp*2));
+   enter.setBackground(ripple(0x33ffffff,round(green,dp*2),dp*2));
+   for(TextView button:new TextView[]{close,enter}){
+     button.setGravity(Gravity.CENTER);
+     actions.addView(button,new LinearLayout.LayoutParams(0,dp*5/2,button==enter?2:1));
+   }
+   form.addView(actions,new LinearLayout.LayoutParams(-1,-2));
+   close.setOnClickListener(v->d.dismiss());
+   enter.setOnClickListener(v->{
+     enteringLedger[0]=true;
+     d.dismiss();
+     long stamp=preview?-1L:item.stamp;
+     if(foreground!=null){foreground.openLedger(stamp);return;}
+     try{
+       app.startActivity(new Intent(app,Home.class)
+         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP)
+         .putExtra("open_ledger",true).putExtra("bill_stamp",stamp));
+     }catch(RuntimeException e){Toast.makeText(app,"请手动打开小账本",Toast.LENGTH_SHORT).show();}
+   });
    scroll.scrollTo(0,0);
    status.announceForAccessibility(status.getText()+" "+amountView.getText()+" "+detail.getText());
-   main.postDelayed(()->{if(dialog==d)d.dismiss();},3000);
  }
 }

@@ -1,4 +1,4 @@
-# 苹果小账本 2.0.0（versionCode 36）
+# 苹果小账本 2.1.0（versionCode 37）
 
 ![漫画大手和金币](assets/coin.webp)
 
@@ -24,7 +24,9 @@ Android 8.0 及以上的离线人民币账本。首页按月显示支出、收�
 
 支持常用商户别名、大小写与全半角归一、具体场景优先、少量错字和相邻字符交换。模糊匹配仅用于筛选过的商家名，跨分类冲突时保留「其他」。它不参与判断真实付款或提取金额。用户手选的分类优先。
 
-实际入账后提示金额与备注，没有备注则展示分类。首页显示收入、支出的正负号。自动入账使用系统短消息，锁屏时不主动展示敏感内容。微信和支付宝确认记账后，原窗口显示 3 秒回执，包含金额、备注或分类和本月已支出。点回执可提前关闭。模拟确认同样展示回执，但不会写入账本。长备注可能被系统截短，完整内容保留在账单内。
+实际入账后提示金额与备注，没有备注则展示分类。首页显示收入、支出的正负号。自动入账使用系统短消息，锁屏时不主动展示敏感内容。微信和支付宝确认记账后，原窗口常驻显示回执，包含金额、备注或分类和本月已支出。点「进入小账本」直达该笔所在月份，或点「关闭」、窗口外部或按返回键收起。模拟确认同样展示回执，但不会写入账本。长备注可能被系统截短，完整内容保留在账单内。
+
+手动新增支出或进入账本时，最近 7 天新入账的支出（含自动记账、确认和补录）会以粒子凝聚效果插入，最多保留 3 笔，按月份查看后不再重播。可在「设置 → 外观与触感 → 新增支出粒子凝聚」关闭，默认开启，跟随系统减少动态效果设置。
 
 ## 逐笔确认与弹窗时间
 
@@ -107,7 +109,7 @@ Android 8.0 及以上的离线人民币账本。首页按月显示支出、收�
 ```powershell
 ./build.ps1
 adb install -r Pingguo.apk
-javac --release 8 -encoding UTF-8 -d tests src/Rule.java src/Smart.java src/Csv.java src/Memo.java tests/Check.java
+javac --release 8 -encoding UTF-8 -d tests src/Rule.java src/Smart.java src/Csv.java src/Memo.java src/FreshExpenses.java tests/Check.java
 java -cp tests cn.pingguo.ledger.Check
 python tests/inbox.py
 python tests/ui.py

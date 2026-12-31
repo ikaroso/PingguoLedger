@@ -6,7 +6,9 @@ function filterRows(text){
  searchTimer=setTimeout(renderRows,100)
 }
 function renderRows(){
- if(!$('results'))return
+ if(!$('results')||tab!==0)return
+ stopInsertFx()
+ const ids=freshIds()
  const found=query?rows.filter(([,n,c,note,src])=>
    [c,note,src,money(Math.abs(n)),fmtMoney(n)].some(s=>String(s||'').toLowerCase().includes(query))):rows
  $('count').textContent=(query?'匹配 ':'共 ')+found.length+' 笔'
@@ -41,6 +43,7 @@ function renderRows(){
  }
  if(ordinary.length>limit)html+='<button class="link more" onclick="limit+=50;renderRows()">加载更多 · 剩余 '+(ordinary.length-limit)+' 笔</button>'
  $('results').innerHTML=html
+ if(ids.length)startInsertFx(ids)
 }
 const returnLink=()=>'<button class="link" onclick="go(2)">'+chev('左')+'自动记账</button>'
 function simulation(){

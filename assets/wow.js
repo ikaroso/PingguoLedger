@@ -25,6 +25,7 @@ function prefSet(k,v){
  try{if(window.Ledger&&Ledger.setPref)Ledger.setPref(k,v)}catch(e){}
  try{localStorage.setItem(k,v)}catch(e){}
 }
+function fxInsertOn(){return prefGet('fx_insert','1')!=='0'}
 function fxCardOn(){return prefGet('fx_card','1')!=='0'}
 function fxHapticOn(){return prefGet('fx_haptic','1')!=='0'}
 function skyMode(){return prefGet('fx_sky','auto')||'auto'}
@@ -33,12 +34,13 @@ function haptic(style=0){
  try{if(window.Ledger&&Ledger.haptic)Ledger.haptic(style)}catch(e){}
 }
 function toggleFx(key){
- const next=key==='fx_card'?!fxCardOn():!fxHapticOn()
+ const next=key==='fx_insert'?!fxInsertOn():key==='fx_card'?!fxCardOn():!fxHapticOn()
  prefSet(key,next?'1':'0')
+ if(key==='fx_insert'&&!next)clearFresh()
  if(key==='fx_card'&&!next)resetCardFx()
  haptic(key==='fx_haptic'&&next?1:0)
  refresh()
- toast((key==='fx_card'?'首页月卡 3D 视差':'微震动触感反馈')+(next?'已开启':'已关闭'))
+ toast((key==='fx_insert'?'新增支出粒子凝聚':key==='fx_card'?'首页月卡 3D 视差':'微震动触感反馈')+(next?'已开启':'已关闭'))
 }
 const SKY_LIST=[
  ['auto','跟随时间'],
@@ -144,13 +146,156 @@ function heroScene(hourOverride){
  return {key,theme:t,svg}
 }
 function fxOptions(){
- const c=fxCardOn(),h=fxHapticOn(),mode=skyMode()
+ const c=fxCardOn(),h=fxHapticOn(),insert=fxInsertOn(),mode=skyMode()
  return '<section class="box groupCard">'+
    '<button class="settingRow" id="toggleCardFx" onclick="toggleFx(\'fx_card\')"><i class="ic sm" style="--ic-bg:#135e4d22;--ic-fg:#135e4d">'+icon('星光')+'</i><span class="settingText"><h3>首页月卡 3D 视差</h3><small>倾斜手机时山峦太阳呈景深视差</small></span><span class="pill '+(c?'ok':'neutral')+'">'+(c?'已开启':'已关闭')+'</span></button>'+
    '<div class="skyRow"><div class="skyHead"><i class="ic sm" style="--ic-bg:#e58d5822;--ic-fg:#d9783e">'+icon('天色')+'</i><span class="settingText"><h3>首页月卡时段天色</h3><small>默认随时间在凌晨、早、中、下、傍晚、夜间自动变换</small></span></div>'+
    '<div class="skyChips">'+SKY_LIST.map(([k,n])=>'<button class="skyChip'+(mode===k?' active':'')+'" data-sky-opt="'+k+'" onclick="setSkyMode(\''+k+'\')">'+n+'</button>').join('')+'</div></div>'+
    '<button class="settingRow" id="toggleHaptic" onclick="toggleFx(\'fx_haptic\')"><i class="ic sm" style="--ic-bg:#8b6fc722;--ic-fg:#8b6fc7">'+icon('触感')+'</i><span class="settingText"><h3>微震动触感反馈</h3><small>切换页面、保存账单与交互操作时轻微触感</small></span><span class="pill '+(h?'ok':'neutral')+'">'+(h?'已开启':'已关闭')+'</span></button>'+
+   '<button class="settingRow" id="toggleInsertFx" onclick="toggleFx(\'fx_insert\')"><i class="ic sm" style="--ic-bg:#159c7722;--ic-fg:#159c77">'+icon('星光')+'</i><span class="settingText"><h3>新增支出粒子凝聚</h3><small>新支出入账或进入账本时以粒子凝聚动效插入</small></span><span class="pill '+(insert?'ok':'neutral')+'">'+(insert?'已开启':'已关闭')+'</span></button>'+
    '</section>'
+}
+
+// Expense insertion. No observers or frame callbacks survive the effect.
+const fxSheet=document.getElementById('sheet')
+let cancelInsert=null,insertDeferred=false,beforeExpense=null
+function resumeInsert(){
+ if(insertDeferred&&!document.hidden&&!fxSheet.open&&tab===0)renderRows()
+}
+document.addEventListener('visibilitychange',resumeInsert)
+fxSheet.addEventListener('close',resumeInsert)
+function stopInsertFx(){if(cancelInsert)cancelInsert()}
+function clearFresh(){
+ beforeExpense=null;insertDeferred=false
+ stopInsertFx()
+ if(Ledger.takeFreshExpenses)Ledger.takeFreshExpenses(0,0,true)
+}
+listenPref(motionPref,()=>{if(reducedMotion())clearFresh()})
+function freshIds(){
+ if(!fxInsertOn()||reducedMotion()){clearFresh();return []}
+ if(document.hidden||fxSheet.open){insertDeferred=true;return []}
+ insertDeferred=false
+ const previous=beforeExpense
+ beforeExpense=null
+ const ids=Ledger.takeFreshExpenses?JSON.parse(Ledger.takeFreshExpenses(+month,+shift(1),false)):
+   previous&&previous.month===+month?rows.filter(r=>r[1]<=0&&!previous.ids.has(r[0])).map(r=>r[0]):[]
+ return query?[]:ids.slice(-3)
+}
+function expenseCloud(row,rect){
+ const dark=document.documentElement.classList.contains('dark')
+ const icon=row.querySelector('.ic')
+ const tone=icon.style.getPropertyValue('--ic-fg')
+ const colors=dark?[tone,'#68efbd','#fff6bf','#fffdf1']:[tone,tone,'#135e4d','#e5a63e']
+ const zones=[icon,row.querySelector('span'),row.querySelector('b')].map(el=>el.getBoundingClientRect())
+ return Array.from({length:36},(_,i)=>{
+   const z=zones[i%3],angle=Math.PI*(.05+Math.random()*.9),radius=28+44*Math.random()
+   const x=z.left+z.width*(.1+.8*Math.random()),y=rect.top+rect.height*(.28+.44*Math.random())
+   const dx=radius*Math.cos(angle),dy=-radius*Math.sin(angle)
+   return {x,y,dx,dy,cx:.45*dx-.56*dy,cy:.45*dy+.56*dx,
+     delay:Math.random()*155,size:1.4+Math.random()*1.7,color:colors[i%4]}
+ })
+}
+function drawExpense(ctx,{rect,particles},ms){
+ for(const p of particles){
+   const t=(ms-p.delay)/600
+   if(t<=0||t>=1)continue
+   const alpha=Math.min(1,t*6,(1-t)*4)
+   ctx.fillStyle=p.color
+   for(let i=2;i>=0;i--){
+     const u=Math.pow(Math.max(0,t-i*.035),1.6),v=1-u
+     const x=p.x+v*v*p.dx+2*u*v*p.cx,y=p.y+v*v*p.dy+2*u*v*p.cy
+     if(!i){
+       ctx.globalAlpha=.14*alpha
+       ctx.beginPath();ctx.arc(x,y,p.size*2.4,0,Math.PI*2);ctx.fill()
+     }
+     ctx.globalAlpha=alpha*(1-i*.37)
+     ctx.beginPath();ctx.arc(x,y,p.size*(1-i*.23),0,Math.PI*2);ctx.fill()
+   }
+ }
+ const sweep=(ms-340)/280
+ if(sweep>0&&sweep<1){
+   const x=rect.left+sweep*rect.width,g=ctx.createLinearGradient(x-60,0,x+60,0)
+   const dark=document.documentElement.classList.contains('dark'),shine=dark?'#baffd8':'#135e4d'
+   g.addColorStop(0,shine+'00');g.addColorStop(.5,shine);g.addColorStop(1,shine+'00')
+   ctx.globalAlpha=(dark ? .32 : .18)*Math.sin(Math.PI*sweep);ctx.fillStyle=g
+   ctx.fillRect(rect.left,rect.top,rect.width,rect.height)
+ }
+}
+function startInsertFx(ids){
+ const results=$('results')
+ const nodes=[...results.querySelectorAll('.bill[data-id]')].filter(el=>ids.includes(+el.dataset.id)&&!el.querySelector('.income'))
+ if(!nodes.length)return
+ // Finish the initial page slide before sampling viewport coordinates.
+ if($('main').getAnimations)for(const animation of $('main').getAnimations()){
+   if(animation.animationName==='appear')animation.finish()
+ }
+ const bottom=document.querySelector('nav').getBoundingClientRect().top
+ const first=nodes[0].getBoundingClientRect()
+ if(first.top<0||first.bottom>bottom)nodes[0].scrollIntoView({block:'center',behavior:'instant'})
+ const targets=nodes.map(row=>({row,rect:row.getBoundingClientRect()}))
+   .filter(({rect})=>rect.top<bottom&&rect.bottom>0)
+ if(!targets.length)return
+ const left=Math.max(0,Math.min(...targets.map(t=>t.rect.left))-16)
+ const right=Math.min(innerWidth,Math.max(...targets.map(t=>t.rect.right))+16)
+ const top=Math.max(0,targets[0].rect.top-48)
+ const end=Math.min(innerHeight,targets[targets.length-1].rect.bottom+48)
+ const canvas=document.createElement('canvas'),dpr=Math.min(devicePixelRatio||1,2)
+ canvas.className='fxCanvas';canvas.setAttribute('aria-hidden','true')
+ canvas.style.cssText='left:'+left+'px;top:'+top+'px;width:'+(right-left)+'px;height:'+(end-top)+'px'
+ canvas.width=Math.ceil((right-left)*dpr);canvas.height=Math.ceil((end-top)*dpr)
+ const ctx=canvas.getContext('2d')
+ if(!ctx){canvas.width=canvas.height=0;return}
+ ctx.scale(dpr,dpr);ctx.translate(-left,-top)
+ for(const t of targets)t.particles=expenseCloud(t.row,t.rect)
+ document.body.append(canvas)
+ let frame=0
+ const initialY=scrollY,start=performance.now()
+ function cleanup(){
+   cancelAnimationFrame(frame)
+   observer.disconnect()
+   window.removeEventListener('scroll',onScroll)
+   window.removeEventListener('resize',cleanup)
+   document.removeEventListener('visibilitychange',cleanup)
+   for(const {row} of targets){
+     if(row.hasAttribute('style'))row.removeAttribute('style')
+     row.classList.remove('condensing')
+   }
+   results.style.removeProperty('padding-bottom')
+   canvas.width=0;canvas.height=0;canvas.remove()
+   cancelInsert=null
+ }
+ // Ignore a queued scroll event from our own instant positioning.
+ function onScroll(e){if(!e.isTrusted||scrollY!==initialY)cleanup()}
+ const observer=new MutationObserver(()=>{
+   if(fxSheet.open||!canvas.isConnected||targets.some(t=>!t.row.isConnected))cleanup()
+ })
+ observer.observe(fxSheet,{attributes:true,attributeFilter:['open']})
+ observer.observe(document.body,{childList:true,subtree:true})
+ window.addEventListener('scroll',onScroll,{passive:true})
+ window.addEventListener('resize',cleanup)
+ document.addEventListener('visibilitychange',cleanup)
+ cancelInsert=cleanup
+ for(const {row} of targets)row.classList.add('condensing')
+ const ease=x=>1-Math.pow(1-Math.max(0,Math.min(1,x)),3)
+ function tick(now){
+   const elapsed=now-start
+   if(elapsed>=830+130*(targets.length-1)){cleanup();return}
+   ctx.clearRect(left,top,right-left,end-top)
+   let missing=0
+   targets.forEach((target,i)=>{
+     const {row,rect}=target,ms=elapsed-i*130
+     const slot=ease(ms/240),reveal=ease((ms-340)/400)
+     row.style.height=rect.height*slot+'px'
+     missing+=rect.height*(1-slot)
+     row.style.opacity=reveal
+     row.style.transform='scale('+(.96+.04*reveal)+')'
+     if(ms>0&&ms<760)drawExpense(ctx,target,ms)
+   })
+   // Keep the document tall enough when centering a row near the bottom.
+   results.style.paddingBottom=missing+'px'
+   frame=requestAnimationFrame(tick)
+ }
+ tick(start)
 }
 
 // 1. 3D Parallax Hero Card
@@ -174,7 +319,7 @@ function mountCard(){
  if(sensorActive&&sensorSeen)scheduleCardFx()
 }
 function syncSensor(){
- const active=cardVisible&&(tab===0||tab===1)&&!$('sheet').open&&!document.hidden&&fxCardOn()&&!reducedMotion()
+ const active=cardVisible&&(tab===0||tab===1)&&!fxSheet.open&&!document.hidden&&fxCardOn()&&!reducedMotion()
  if(active===sensorActive)return
  sensorActive=active
  if(!active)resetCardFx()
@@ -182,7 +327,7 @@ function syncSensor(){
 }
 document.addEventListener('visibilitychange',syncSensor)
 listenPref(motionPref,syncSensor)
-new MutationObserver(syncSensor).observe(document.getElementById('sheet'),{attributes:true,attributeFilter:['open']})
+new MutationObserver(syncSensor).observe(fxSheet,{attributes:true,attributeFilter:['open']})
 function clamp(v,lo,hi){return v<lo?lo:v>hi?hi:v}
 function resetCardFx(){
  if(tiltRaf)cancelAnimationFrame(tiltRaf)
