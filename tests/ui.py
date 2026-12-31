@@ -10,7 +10,7 @@ with sync_playwright() as driver:
       revision:()=>String(window.rev||0),setSensorActive:v=>{window.sensor=v;window.sensorChanges=(window.sensorChanges||0)+1},inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['2.4.0',45,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['2.4.1',46,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length,size:Array.from(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).slice(16,24))};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
@@ -489,7 +489,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','2.4.0','Build 45','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','2.4.1','Build 46','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -560,7 +560,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v2.4.0' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v2.4.1' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -977,7 +977,7 @@ with sync_playwright() as driver:
     assert planets.count()==6
     for i in (0,1):
         planets.nth(i).click()
-    for expected in ('+¥ 300.00','1,240.00 → ¥ 1,540.00','71.3% → 88.5%','83.3% → 33.3%'):
+    for expected in ('+¥ 300.00','1,240.00 → ¥ 1,540.00','71.3% → 88.5%','83% → 33%'):
         assert expected in page.inner_text('#labSandbox'), page.inner_text('#labSandbox')
     planets.first.click()
     assert '+¥ 100.00' in page.inner_text('#labSandbox')
@@ -1017,7 +1017,23 @@ with sync_playwright() as driver:
     assert '已透支本月工时' in page.inner_text('#labTime') and '50.00' in page.inner_text('#labTime')
     assert '29天12小时' in page.inner_text('#labCombo') and '基尼系数 0.00' in page.inner_text('#labDna')
     assert 'NaN' not in page.inner_text('#labBody')
+    # Numerical precision guards: exact 999% boundary, sub-minute gap, future month, -0.00 Gini, small FV, dedup sources.
+    assert page.evaluate("""()=>{
+      return budgetPercent(6993,700)==='999%' && budgetPercent(6994,700)==='999%+' &&
+        budgetPercent(59999,60000)==='99%' && labGap(25000)==='<1分' && labGap(0)==='0分'
+    }""")
     page.evaluate("""()=>{
+      const t=+new Date(2027,1,5,10,0)
+      const eq=[[501,-33,'购物','购物','手动',t],[502,-33,'购物','购物','手动',t+25000],[503,-33,'购物','购物','手动',t+90000]]
+      Ledger.rows=()=>JSON.stringify(eq)
+      month=new Date(2027,1,1);window.rev++;refresh()
+    }""")
+    assert '—（未开始）' in page.inner_text('#labCombo') and '<1分' in page.inner_text('#labCombo')
+    assert '基尼系数 0.00' in page.inner_text('#labDna') and '-0.00' not in page.inner_text('#labDna')
+    assert page.locator('#labInvest .choices').first.locator('button').all_text_contents()==['购物']
+    assert '¥0<' not in page.inner_html('#labInvest')
+    page.evaluate("""()=>{
+      month=new Date(2026,11,1);
       [Ledger.rows,Ledger.budget,window.rev]=oldBridge
       investRate=6;refresh()
     }""")

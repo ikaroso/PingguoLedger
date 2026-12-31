@@ -726,9 +726,9 @@ function labTimeCostCard(){
  const wage=labWageCents||(inc>0?Math.max(1000,Math.round(inc/174)):5000)
  const hours=out/wage,days=hours/8
  const cost=n=>`${(n/wage).toFixed(1)} 小时 · ${(n/wage/8).toFixed(1)} 天`
- const shop=shops.find(s=>s.count>=2)||shops[0]
+ const shop=shops.find(s=>s.count>=2)
  return experiment('labTime','⏳ 生命时间账单 · 打工时薪透镜',out&&`
- <p>本月花掉 <em>${hours.toFixed(1)} 小时</em> 打工时间<br>≈ ${days.toFixed(1)} 个工作日 · 时薪 ¥${money(wage)}</p>
+ <p>本月花掉 <em>${hours.toFixed(1)} 小时</em> 打工时间<br>≈ ${days.toFixed(1)} 个工作日 · 时薪 ¥${fmtMoney(wage)}</p>
  <div class="workGrid ${days>22?'over':''}">${Array.from({length:22},(_,i)=>`<i style="--fill:${100*clamp(days-i,0,1)}%"></i>`).join('')}</div>
  <small>${days>22?'已透支本月工时':'每格 8 小时 · 共 22 个工作日'}</small>
  ${choices(wages.map(w=>w?'¥'+w/100+'/h':'自动'),wages.indexOf(labWageCents),'setWage','thirds')}
@@ -736,35 +736,38 @@ function labTimeCostCard(){
  ${shop?labLine('累计 · '+shop.label,cost(shop.total)):''}`)
 }
 function labGap(ms){
+ if(ms>0&&ms<60000)return '<1分'
  const m=Math.floor(ms/60000),h=Math.floor(m/60)
  return h>=24?Math.floor(h/24)+'天'+h%24+'小时':h?h+'时'+m%60+'分':m+'分'
 }
 function labComboCard(){
  const {paid,combos,days}=labCache.fun,best=combos[0]
- const end=Math.min(Date.now(),+shift(1))
+ const end=Math.min(Date.now(),+shift(1)),started=end>+month
  let last=+month,longest=0
- for(const r of paid){
-   if(r[5]>end)break
-   longest=Math.max(longest,r[5]-last);last=r[5]
+ if(started){
+   for(const r of paid){
+     if(r[5]>end)break
+     longest=Math.max(longest,r[5]-last);last=r[5]
+   }
+   longest=Math.max(longest,end-last)
  }
- longest=Math.max(longest,end-last)
  const multi=[...days.values()].filter(n=>n>=2).length
  const avg=paid.length>1?labGap((paid[paid.length-1][5]-paid[0][5])/(paid.length-1)):'—'
  return experiment('labCombo','⚡ 破窗效应 & 消费连击侦探',paid.length&&`
  <p>${best?`最强连击 <em>${best.items.length} 笔</em> · 共 ¥ ${fmtMoney(best.total)}`:'每笔消费都相隔超过两小时，暂无连击。'}</p>
  ${best?`<small>相邻两笔间隔不超过 2 小时</small><div class="rail">${best.items.map(([id,n,c,note,,t],i)=>{
    const d=new Date(t)
-   return `<button onclick="edit(${id})"><small>${d.getDate()}日 ${time(d)}</small><span>${escapeText(note||c)}</span><b>¥${money(-n)}</b><small>${i?'+'+Math.floor((t-best.items[i-1][5])/60000)+'分':'起点'}</small></button>`
+   return `<button onclick="edit(${id})"><small>${d.getDate()}日 ${time(d)}</small><span>${escapeText(note||c)}</span><b>¥${fmtMoney(-n)}</b><small>${i?'+'+Math.floor((t-best.items[i-1][5])/60000)+'分':'起点'}</small></button>`
  }).join('')}</div>`:''}
- ${labLine('平均冷静间隔',avg)+labLine('最长一分不花',labGap(longest))+labLine('破窗连买概率',labPct(multi,days.size))}
+ ${labLine('平均冷静间隔',avg)+labLine('最长一分不花',started?labGap(longest):'—（未开始）')+labLine('破窗连买概率',labPct(multi,days.size))}
  <small>${days.size} 个消费日中，有 ${multi} 天买了不止一笔。</small>`)
 }
 function pickDnaMetric(idx){dnaMetric=idx;funChange('labDna')}
 function dnaProfile(scores,n){
  const profiles=[
- ['大件精准狙击手','少数大单就能改写整月账单。'],['都市生活体验家','预算分到各处，生活没有偏科。'],
+ ['大件精准狙击手','少数大单就能改写整月账单。'],['全能均衡生活家','预算分到各处，生活没有偏科。'],
  ['午夜消费夜行侠','入夜后，钱包才开始上班。'],['多巴胺连锁反应体','第一笔是开关，下一笔来得很快。'],
- ['都市生活体验家','钱包给快乐留足了空间。'],['冷静的复利机器','留给未来的钱，占据了主场。']]
+ ['都市享乐体验家','钱包给快乐留足了空间。'],['冷静的复利机器','留给未来的钱，占据了主场。']]
  const peak=Math.max(...scores)
  if(peak<50)return n>=5&&scores[0]<30?['碎银细水长流派','小额支出均匀铺开，也能积少成多。']:['极简克制苦行僧','消费集中在少数日常需要。']
  return profiles[scores.indexOf(peak)]
@@ -780,15 +783,15 @@ function labDnaCard(){
    if(/^(购物|娱乐|服饰|其他)(·|$)|^餐饮·(饮品甜点|夜宵)$/.test(c))flex-=a
  }
  const amounts=paid.map(r=>-r[1]).sort((a,b)=>a-b)
- const g=2*amounts.reduce((sum,a,i)=>sum+(i+1)*a,0)/(n*out)-(n+1)/n
- const entropy=categories.reduce((h,{total})=>h-total/out*Math.log(total/out),0)/Math.log(Math.max(2,categories.length))
+ const g=Math.max(0,2*amounts.reduce((sum,a,i)=>sum+(i+1)*a,0)/(n*out)-(n+1)/n)
+ const entropy=Math.max(0,categories.reduce((h,{total})=>h-total/out*Math.log(total/out),0)/Math.log(Math.max(2,categories.length)))
  const hits=combos.reduce((s,c)=>s+c.items.length,0)
  const scores=[g,entropy,night/out,hits/n,flex/out,(invest+Math.max(0,inc-out))/(inc||out)].map(x=>clamp(Math.round(100*x),0,100))
  const [name,comment]=dnaProfile(scores,n)
  const names=['集中度','多元度','夜行度','连击度','弹性比','投资防御']
  const explain=[`基尼系数 ${g.toFixed(2)}，越接近 1，支出越集中在少数大单。`,`归一化香农熵 ${entropy.toFixed(2)}，衡量 ${categories.length} 个一级分类的金额是否均衡。`,
- `21:00 至次日 04:59 花了 ¥${money(night)}，占支出 ${labPct(night,out)}。`,`${hits} / ${n} 笔落在两小时连击内。`,
- `购物、娱乐、服饰、其他、饮品甜点和夜宵共 ¥${money(flex)}。`,inc?'投资支出加正结余，再除以收入，最高 100 分。':'无收入时采用投资占总支出的比例。']
+ `21:00 至次日 04:59 花了 ¥${fmtMoney(night)}，占支出 ${labPct(night,out)}。`,`${hits} / ${n} 笔落在两小时连击内。`,
+ `购物、娱乐、服饰、其他、饮品甜点和夜宵共 ¥${fmtMoney(flex)}。`,inc?'投资支出加正结余，再除以收入，最高 100 分。':'无收入时采用投资占总支出的比例。']
  const point=(i,r)=>[160+Math.sin(i*Math.PI/3)*r,94-Math.cos(i*Math.PI/3)*r]
  const ring=values=>values.map((v,i)=>point(i,v).join(',')).join(' ')
  return experiment('labDna',title,`
@@ -838,7 +841,7 @@ function labBenfordCard(){
  <path d="${line}" fill="none" stroke="var(--ink)" stroke-width="2"/>
  ${theory.map((p,i)=>`<circle cx="${x(i)}" cy="${y(p)}" r="3" fill="var(--ink)"/>`).join('')}</svg>
  <small>首位 ${peak+1} 偏差最大 · 实测柱 ${labPct(actual[peak],1)} / 理论线 ${labPct(theory[peak],1)}</small>
- ${labLine('尾数陷阱',traps+' 笔 · '+labPct(traps,n))+labLine('整十或整百',labPct(round,n))+labLine('宿命高频金额',freq.get(mode)>1?`¥ ${money(mode)} × ${freq.get(mode)}`:'暂无重复')}
+ ${labLine('尾数陷阱',traps+' 笔 · '+labPct(traps,n))+labLine('整十或整百',labPct(round,n))+labLine('宿命高频金额',freq.get(mode)>1?`¥ ${fmtMoney(mode)} × ${freq.get(mode)}`:'暂无重复')}
  <small>仅供趣味对照，小样本和固定定价都会影响分布。</small>`)
 }
 
@@ -890,7 +893,7 @@ function labSandboxCard(){
    const {label,total}=items[i],off=removed.has(i),chars=Array.from(label),limit=Math.floor(r/7)
    const short=chars.length>limit?chars.slice(0,limit-1).join('')+'…':label
    return `<g transform="translate(${x} ${y})" role="button" tabindex="0" aria-pressed="${off}" onclick="togglePlanet(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();togglePlanet(${i})}">
-   <title>${escapeText(label)} · ¥${money(total)}</title>
+   <title>${escapeText(label)} · ¥${fmtMoney(total)}</title>
    <circle r="${r}" fill="${off?'none':'url(#planetLight)'}" stroke="currentColor" stroke-opacity=".55" stroke-dasharray="${off?'4 4':'none'}"/>
    <text y="-2" font-weight="700">${escapeText(short)}</text><text y="12" font-size="${r<30?10:12}">${labPct(total,out)}</text></g>`
  }).join('')
@@ -903,7 +906,7 @@ function labSandboxCard(){
  ${saved?`<div class="insight">原账面 → 平行账面
  ${labLine('结余',signedYuan(inc-out)+' → '+signedYuan(inc-left))}
  ${inc?labLine('储蓄率',labPct(inc-out,inc)+' → '+labPct(inc-left,inc)):''}
- ${budget?labLine('预算水位',labPct(out,budget)+' → '+labPct(left,budget)):''}
+ ${budget?labLine('预算水位',budgetPercent(out,budget)+' → '+budgetPercent(left,budget)):''}
  <button onclick="togglePlanet(-1)">全部恢复</button></div>`:''}`)
 }
 function setInvestPick(key){labCache.fun.pick=key;funChange('labInvest')}
@@ -913,17 +916,17 @@ function labInvestCard(){
  const {out,fun:{sources,pick,invest,six}}=labCache
  const title='📈 平行宇宙定投模拟器'
  const total=six.reduce((s,[,n,c])=>c.split('·')[0]==='投资'?s-n:s,0),life=out-invest
- const reality=`<h3>消费 vs 投资能量比</h3><p>${life?`每花 ¥100 日常消费，投入 <b>¥${money(invest*10000/life)}</b>`:'本月暂无日常消费'}</p>
+ const reality=`<h3>消费 vs 投资能量比</h3><p>${life?`每花 ¥100 日常消费，投入 <b>¥${fmtMoney(Math.round(invest*10000/life))}</b>`:'本月暂无日常消费'}</p>
  ${labLine('本月投资','¥ '+fmtMoney(invest))+labLine('近 6 月投资','¥ '+fmtMoney(total))}`
  if(!sources.length)return experiment('labInvest',title,'<p>有日常消费后，就能试算每月定投。</p>'+reality)
  const P=sources[pick].total,r=investRate/1200
- const fv=n=>P*((1+r)**n-1)/r
+ const fv=n=>Math.round(P*((1+r)**n-1)/r)
  const x=n=>10+5*n,y=v=>143-107*v/fv(60)
  const curve=Array.from({length:61},(_,i)=>`${x(i)},${y(fv(i))}`).join(' ')
  const terms=[12,36,60]
  const endpoint=n=>{
    const yuan=fv(n)/100
-   return yuan>=1e8?(yuan/1e8).toFixed(1)+'亿':yuan>=1e4?(yuan/1e4).toFixed(1)+'万':Math.round(yuan)
+   return yuan>=1e8?(yuan/1e8).toFixed(1)+'亿':yuan>=1e4?(yuan/1e4).toFixed(1)+'万':yuan>=100?Math.round(yuan):yuan.toFixed(2)
  }
  return experiment('labInvest',title,`
  <p>每月改投 ¥${fmtMoney(P)}，5 年后约 <em>¥ ${fmtMoney(fv(60))}</em></p>

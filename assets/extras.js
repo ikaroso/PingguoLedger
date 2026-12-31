@@ -1,9 +1,13 @@
+function budgetPercent(out,max){
+ if(!max)return '0%'
+ return out*100>max*999?'999%+':Math.floor(out*100/max)+'%'
+}
 function budgetCard(out){
  const key=day(month).slice(0,7),max=Ledger.budget(key)
  const ratio=max?out/max:0
  const color=max&&out>=max?'#ed7155':max&&out*5>=max*4?'#e8a63b':'#48b6a0'
  const level=Math.min(1,ratio)
- const percent=max&&out>max*9.99?'999%+':Math.floor(max?out*100/max:0)+'%'
+ const percent=budgetPercent(out,max)
  const state=!max?'设置每月限额':out>max?'已超出 ¥ '+fmtMoney(out-max):out===max?'已达到限额':'还可用 ¥ '+fmtMoney(max-out)
  const y=100-level*100
  const wave='<svg viewBox="0 0 100 100" aria-hidden="true"><g transform="translate(0 '+y+')"><path class="waveBack" fill="'+color+'" opacity=".42" d="M-100 0 q25 -12 50 0t50 0t50 0t50 0t50 0t50 0v110h-300Z"/><path class="wave waveFront" fill="'+color+'" opacity=".72" d="M-100 3 q25 11 50 0t50 0t50 0t50 0t50 0t50 0v110h-300Z"/></g></svg>'
@@ -240,7 +244,7 @@ function statsPanel(cats,counts,out,rows){
  }).join('')
  return expenseDonut(sorted,out,'支出合计')+dailyTrend(rows)+'<div '+statAttrs('bars')+'>'+bars+'</div>'
 }
-const APP_FALLBACK=['2.4.0',45,'cn.pingguo.ledger']
+const APP_FALLBACK=['2.4.1',46,'cn.pingguo.ledger']
 const APP_AUTHOR='Yukai Ping',APP_EMAIL='pingyukai@foxmail.com'
 let copyTimer
 function appMeta(){
