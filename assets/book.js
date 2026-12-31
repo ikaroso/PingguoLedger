@@ -98,6 +98,7 @@ $('sheet').addEventListener('close',()=>{
  if(resumePending){resumePending=false;syncResume()}
 })
 function refresh(status=updateStatus()){
+ stopStatAnimations()
  renderedState=status.state;renderedRev=status.rev
  disconnectPoster()
  renderPage(status)

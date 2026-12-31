@@ -354,6 +354,107 @@ with sync_playwright() as driver:
       Ledger.rows=(s,e)=>JSON.stringify(sample.filter(x=>x[5]>=s&&x[5]<e))
       go(1)
     }""")
+    # Category overview: sample several dates and seven parent categories.
+    page.set_viewport_size(dict(width=320,height=680))
+    page.emulate_media(color_scheme='dark')
+    assert page.locator('.statCard[role=button][tabindex="0"]').count()==3
+    assert page.inner_text('.donutCenter b')=='¥727.50'
+    assert page.locator('.legendRow').count()==5 and page.locator('.bar div').count()==7
+    assert page.evaluate('statAnimations.size===0 && document.body.scrollWidth<=320')
+    snapshot="""()=>Array.from(document.querySelectorAll('.statCard'),c=>[
+      c.textContent,c.querySelector('svg')?.outerHTML,
+      Array.from(c.querySelectorAll('.dailyBars i,.bar div'),x=>[x.style.height,x.style.width,x.style.transform])
+    ])"""
+    final_cards=page.evaluate(snapshot)
+    def check_stat_finish():
+        assert page.evaluate("""async ()=>{
+          const start=performance.now()
+          while(statAnimations.size && performance.now()-start<1200)await new Promise(requestAnimationFrame)
+          return !statAnimations.size
+        }""")
+        assert page.evaluate(snapshot)==final_cards
+    for index,kind in enumerate(('donut','daily','bars')):
+        mid=page.evaluate("""async kind=>{
+          const c=document.querySelector('[data-anim='+kind+']')
+          const arc=c.querySelector('circle[stroke-dasharray]')
+          const dash=()=>[...c.querySelectorAll('circle[stroke-dasharray]')].reduce(
+            (sum,x)=>sum+parseFloat(x.getAttribute('stroke-dasharray')),0)
+          const target=arc&&dash()
+          c.click()
+          const zero=[...c.querySelectorAll('[data-cents]')].every(x=>x.textContent.endsWith('0.00'))
+          const start=performance.now()
+          while(performance.now()-start<100)await new Promise(requestAnimationFrame)
+          const amounts=[...c.querySelectorAll('[data-cents]')].map(x=>parseFloat(x.textContent.slice(1))*100/x.dataset.cents)
+          const growing=v=>v>0&&v<1
+          if(!zero||!growing(amounts[0])||statAnimations.size!==1||document.body.scrollWidth>320)return false
+          if(arc)return amounts.every(growing)&&growing(dash()/target)&&
+            c.querySelector('circle:last-child').getAttribute('visibility')==='hidden'
+          const daily=kind==='daily',items=c.querySelectorAll(daily?'.dailyBars i':'.bar div')
+          const scale=x=>parseFloat(x.style.transform.split('(')[1])
+          if(!items[0].style.transform.startsWith(daily?'scaleY':'scaleX')||
+             !growing(scale(items[0]))||scale(items[items.length-1])!==0)return false
+          const pct=c.querySelector('[data-pct]')
+          return daily||(growing(parseFloat(pct.textContent)/pct.dataset.pct)&&c.textContent.includes('实付 1笔'))
+        }""",kind)
+        assert mid, kind
+        during=page.evaluate(snapshot)
+        assert all(during[i]==final_cards[i] for i in range(3) if i!=index)
+        check_stat_finish()
+    page.locator('.donutBox').press('Enter')
+    page.locator('[data-anim=daily]').press('Space')
+    assert page.evaluate("""()=>{
+      const c=document.querySelector('.donutBox'),old=statAnimations.get(c)
+      c.click()
+      return old&&statAnimations.size===2&&old!==statAnimations.get(c)&&c.querySelector('b').textContent==='¥0.00'
+    }""")
+    check_stat_finish()
+    page.emulate_media(reduced_motion='reduce')
+    page.evaluate("document.querySelectorAll('.statCard').forEach(c=>c.click())")
+    assert page.evaluate('statAnimations.size')==0 and page.evaluate(snapshot)==final_cards
+    page.emulate_media(reduced_motion='no-preference')
+    # Large amounts must not push rows onto new lines during the replay.
+    for count in (1,12):
+        assert page.evaluate("""async n=>{
+          const original=Ledger.rows
+          Ledger.rows=()=>JSON.stringify(Array.from({length:n},(_,i)=>
+            [i,-1234567-i,'分类'+i,'','',new Date(2026,11,i+1).getTime()]))
+          refresh()
+          Ledger.rows=original
+          const c=document.querySelector('[data-anim=bars]')
+          const height=c.offsetHeight,final=c.textContent,start=performance.now()
+          c.click()
+          if(statAnimations.size!==1)return false
+          while(statAnimations.size){
+            await new Promise(requestAnimationFrame)
+            if(c.offsetHeight!==height||document.body.scrollWidth>320||performance.now()-start>1200)return false
+          }
+          refresh()
+          return c.textContent===final && performance.now()-start>=680
+        }""",count)
+    page.emulate_media(color_scheme='light')
+    page.set_viewport_size(dict(width=390,height=844))
+    assert page.evaluate("""async ()=>{
+      const play=()=>document.querySelectorAll('.statCard').forEach(c=>c.click())
+      play()
+      if(statAnimations.size!==3)return false
+      document.querySelector('.donutBox').remove()
+      await Promise.resolve()
+      if(statAnimations.size)return false
+      refresh()
+      play()
+      Object.defineProperty(document,'hidden',{value:true,configurable:true})
+      document.dispatchEvent(new Event('visibilitychange'))
+      delete document.hidden
+      document.dispatchEvent(new Event('visibilitychange'))
+      if(statAnimations.size)return false
+      play()
+      move(-1)
+      if(statAnimations.size||document.querySelector('.donutCenter b').textContent!=='¥18.00')return false
+      play()
+      move(1)
+      return statAnimations.size===0
+    }""")
+    assert page.evaluate(snapshot)==final_cards
     page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))')
     assert page.evaluate('window.sensor===true')
     page.evaluate('onTilt(3.2, 4.5)')

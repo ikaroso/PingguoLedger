@@ -44,6 +44,101 @@ function surprise(){
  $('sheet').showModal()
  Ledger.play()
 }
+function statAttrs(kind){
+ return 'class="box statCard'+(kind==='donut'?' donutBox':'')+'" data-anim="'+kind+'" role="button" tabindex="0"'
+}
+const STAT_DURATION=700
+const statAnimations=new Map()
+const statObserver=new MutationObserver(()=>{
+ for(const card of statAnimations.keys())if(!card.isConnected){stopStatAnimations();break}
+})
+function stopStatAnimation(card){
+ const run=statAnimations.get(card)
+ if(!run)return
+ cancelAnimationFrame(run.frame)
+ run.draw(STAT_DURATION)
+ for(const el of run.reserved)el.style.minWidth=''
+ statAnimations.delete(card)
+ if(!statAnimations.size)statObserver.disconnect()
+}
+function stopStatAnimations(){
+ for(const card of statAnimations.keys())stopStatAnimation(card)
+}
+function statEase(u){
+ return 1-(1-clamp(u,0,1))**3
+}
+function statNumber(el){
+ const node=el.firstChild,final=node.data
+ const {cents,pct}=el.dataset,prefix=final.startsWith('¥ ')?'¥ ':'¥'
+ return e=>{
+   const value=e===1?final:pct!==undefined?(pct*e).toFixed(1)+'%':prefix+fmtMoney(Math.round(cents*e))
+   if(node.data!==value)node.data=value
+ }
+}
+function statDrawing(card){
+ const kind=card.dataset.anim
+ const amounts=Array.from(card.querySelectorAll('[data-cents]'),statNumber)
+ if(kind==='donut'){
+   const arcs=Array.from(card.querySelectorAll('circle[stroke-dasharray]'),circle=>{
+     const final=circle.getAttribute('stroke-dasharray'),[dash,circ]=final.split(' ').map(Number)
+     const start=-Number(circle.getAttribute('stroke-dashoffset'))
+     return e=>{
+       const visible=clamp(e*circ-start,0,dash)
+       if(e<1&&visible<.01)circle.setAttribute('visibility','hidden')
+       else circle.removeAttribute('visibility')
+       circle.setAttribute('stroke-dasharray',e===1?final:visible+' '+circ)
+     }
+   })
+   return ms=>{
+     const e=statEase(ms/STAT_DURATION)
+     for(const draw of arcs)draw(e)
+     for(const draw of amounts)draw(e)
+   }
+ }
+ const daily=kind==='daily',items=card.querySelectorAll(daily?'.dailyBars i':'.bar div')
+ const percentages=Array.from(card.querySelectorAll('[data-pct]'),statNumber)
+ const spread=daily?270:Math.min(240,(items.length-1)*40)
+ const step=spread/Math.max(1,items.length-1)
+ return ms=>{
+   if(daily)amounts[0](statEase(ms/STAT_DURATION))
+   items.forEach((item,i)=>{
+     const e=ms>=STAT_DURATION?1:statEase((ms-i*step)/(STAT_DURATION-spread))
+     item.style.transform=e===1?'':(daily?'scaleY(':'scaleX(')+e+')'
+     if(!daily){percentages[i](e);amounts[i](e)}
+   })
+ }
+}
+function replayStat(card){
+ haptic(0)
+ stopStatAnimation(card)
+ if(document.hidden||!card.isConnected||reducedMotion())return
+ // Reserve the final flex item widths before shrinking any numbers to zero.
+ const reserved=card.querySelectorAll('.row b,.row small,.legendRow b')
+ const widths=Array.from(reserved,el=>getComputedStyle(el).width)
+ reserved.forEach((el,i)=>el.style.minWidth=widths[i])
+ const run={draw:statDrawing(card),reserved},start=performance.now()
+ function tick(now){
+   if(document.hidden||!card.isConnected||reducedMotion()){stopStatAnimations();return}
+   const ms=now-start
+   if(ms>=STAT_DURATION){stopStatAnimation(card);return}
+   run.draw(ms)
+   run.frame=requestAnimationFrame(tick)
+ }
+ if(!statAnimations.size)statObserver.observe(document,{childList:true,subtree:true})
+ statAnimations.set(card,run)
+ tick(start)
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopStatAnimations()})
+document.addEventListener('click',event=>{
+ const card=event.target.closest('.statCard')
+ if(card)replayStat(card)
+})
+document.addEventListener('keydown',event=>{
+ if((event.key==='Enter'||event.key===' ')&&event.target.matches('.statCard')){
+   event.preventDefault()
+   if(!event.repeat)replayStat(event.target)
+ }
+})
 function dailyTrend(rows){
  const totalDays=new Date(month.getFullYear(),month.getMonth()+1,0).getDate()
  const sums=new Array(totalDays).fill(0)
@@ -58,7 +153,7 @@ function dailyTrend(rows){
    const h=v?Math.max(10,Math.round(v/peak*100)):6
    return '<i class="'+(i===peakIdx?'peak':v?'has':'')+'" style="height:'+h+'%" title="'+m+'月'+(i+1)+'日 ¥ '+fmtMoney(v)+'"></i>'
  }).join('')
- return '<section class="box"><div class="row dailyHead"><h3>每日支出走势</h3><small>峰值 '+m+'月'+(peakIdx+1)+'日 · ¥ '+fmtMoney(peak)+'</small></div><div class="dailyBars">'+bars+'</div><div class="dailyAxis"><span>'+m+'月1日</span><span>15日</span><span>'+totalDays+'日</span></div></section>'
+ return '<section '+statAttrs('daily')+'><div class="row dailyHead"><h3>每日支出走势</h3><small>峰值 '+m+'月'+(peakIdx+1)+'日 · <span data-cents="'+peak+'">¥ '+fmtMoney(peak)+'</span></small></div><div class="dailyBars">'+bars+'</div><div class="dailyAxis"><span>'+m+'月1日</span><span>15日</span><span>'+totalDays+'日</span></div></section>'
 }
 function statsPanel(cats,counts,out,rows){
  const sorted=Object.entries(cats).sort((a,b)=>b[1]-a[1])
@@ -70,12 +165,12 @@ function statsPanel(cats,counts,out,rows){
    offset+=seg
    return circle
  }).join('')
- const top=sorted.slice(0,5).map(([c,n])=>'<div class="legendRow"><i class="swatch" style="background:'+catColor(c)+'"></i><span>'+escapeText(c)+'</span><b>¥ '+fmtMoney(n)+'</b></div>').join('')
+ const top=sorted.slice(0,5).map(([c,n])=>'<div class="legendRow"><i class="swatch" style="background:'+catColor(c)+'"></i><span>'+escapeText(c)+'</span><b data-cents="'+n+'">¥ '+fmtMoney(n)+'</b></div>').join('')
  const bars=sorted.map(([c,n])=>{
    const tone=catColor(c),cnt=counts[c]||0
-   return '<div class="row"><h3 class="catTitle"><i class="swatch" style="background:'+tone+'"></i>'+escapeText(c)+' <small>实付 '+cnt+'笔 · '+(100*n/out).toFixed(1)+'%</small></h3><b>¥ '+fmtMoney(n)+'</b></div><div class="bar"><div style="width:'+100*n/out+'%;--bar:'+tone+'"></div></div>'
+   return '<div class="row"><h3 class="catTitle"><i class="swatch" style="background:'+tone+'"></i>'+escapeText(c)+' <small>实付 '+cnt+'笔 · <span data-pct="'+100*n/out+'">'+(100*n/out).toFixed(1)+'%</span></small></h3><b data-cents="'+n+'">¥ '+fmtMoney(n)+'</b></div><div class="bar"><div style="width:'+100*n/out+'%;--bar:'+tone+'"></div></div>'
  }).join('')
- return '<section class="box donutBox"><div class="donut"><svg viewBox="0 0 140 140" aria-hidden="true"><circle cx="70" cy="70" r="'+r+'" fill="none" stroke="var(--surface-soft)" stroke-width="18"/>'+rings+'</svg><div class="donutCenter"><small>支出合计</small><b>¥'+fmtMoney(out)+'</b></div></div><div class="legend">'+top+'</div></section>'+dailyTrend(rows)+'<div class="box">'+bars+'</div>'
+ return '<section '+statAttrs('donut')+'><div class="donut"><svg viewBox="0 0 140 140" aria-hidden="true"><circle cx="70" cy="70" r="'+r+'" fill="none" stroke="var(--surface-soft)" stroke-width="18"/>'+rings+'</svg><div class="donutCenter"><small>支出合计</small><b data-cents="'+out+'">¥'+fmtMoney(out)+'</b></div></div><div class="legend">'+top+'</div></section>'+dailyTrend(rows)+'<div '+statAttrs('bars')+'>'+bars+'</div>'
 }
 const APP_FALLBACK=['2.0.0',36,'cn.pingguo.ledger']
 const APP_AUTHOR='Yukai Ping',APP_EMAIL='pingyukai@foxmail.com'
