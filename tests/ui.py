@@ -10,7 +10,7 @@ with sync_playwright() as driver:
       revision:()=>String(window.rev||0),setSensorActive:v=>{window.sensor=v;window.sensorChanges=(window.sensorChanges||0)+1},inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['2.3.5',44,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['2.4.0',45,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length,size:Array.from(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).slice(16,24))};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
@@ -195,6 +195,14 @@ with sync_playwright() as driver:
     assert not page.is_visible('#sheet')
     hold()
     assert '12.80' in page.inner_text('.removal')
+    assert page.evaluate("""()=>{
+      toast('即时反馈',120)
+      const t=$('toast')
+      return t.classList.contains('show') && t.innerText==='即时反馈' &&
+        getComputedStyle(t).visibility==='visible' && getComputedStyle($('main')).animationName==='none'
+    }""")
+    page.locator("#toast").wait_for(state="hidden")
+    assert page.evaluate("!$('toast').classList.contains('show') && getComputedStyle($('toast')).visibility==='hidden'")
     before=page.evaluate('Ledger.rows(0,Infinity)')
     cancel_outside()
     assert page.evaluate('Ledger.rows(0,Infinity)')==before
@@ -276,10 +284,18 @@ with sync_playwright() as driver:
         touch.send('Input.dispatchTouchEvent',dict(type='touchStart',touchPoints=[dict(x=x,y=y)]))
         for step in range(1,5):
             touch.send('Input.dispatchTouchEvent',dict(type='touchMove',touchPoints=[dict(x=x+dx*step/4,y=y)]))
+        if dx in (-124,-180):
+            page.wait_for_timeout(80)
+            offset=page.evaluate('press.offset')
+            assert abs(offset-(-94 if dx==-124 else -102))<.5, (dx,offset)
         touch.send('Input.dispatchTouchEvent',dict(type='touchEnd',touchPoints=[]))
         page.wait_for_timeout(230)
         assert not sheet.is_visible()
     assert not page.locator('.billDel:visible').count()
+    for dx in (-124,-180):
+        swipe(101,dx)
+        assert page.locator('.swiped').count()==1
+        swipe(101,65)
     swipe(101,-25)
     assert not page.locator('.swiped').count()
     def arm(i,click=False):
@@ -473,7 +489,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','2.3.5','Build 44','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','2.4.0','Build 45','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -544,7 +560,7 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v2.3.5' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert '苹果小账本 v2.4.0' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])
@@ -888,6 +904,123 @@ with sync_playwright() as driver:
     page.evaluate('window.scrollTo(0,0)')
     page.wait_for_timeout(150)
     page.screenshot(path='out/lab-dark.png')
+    # Independent creative lab fixture. Restore the previous bridge after this block.
+    page.evaluate("""()=>{
+      window.oldBridge=[Ledger.rows,Ledger.budget,window.rev]
+      const fixture=[
+        [174000,'工资','工资',1,8],[-10000,'购物','书屋',2,9],
+        [-1990,'餐饮·饮品甜点','青茶',2,9,28],[-1990,'餐饮·饮品甜点','青茶',2,11,28],
+        [-58,'交通','单车',4,5],[-20000,'投资','基金',6,10],[-5000,'娱乐','电影',8,22],
+        [-1000,'交通','公交',10,11],[-8000,'居家','花店',12,9],[-1962,'餐饮·午餐','面馆',14,9],
+        [0,'购物','留痕',15,9],[-3000,'投资','基金',0,10]
+      ].map(([v,c,m,d,h,min=0],i)=>[301+i,v,c,m,'手动',+new Date(2026,11,d,h,min)]).reverse()
+      window.queries=0;window.rev=800
+      Ledger.rows=(a,b)=>{queries++;return JSON.stringify(fixture.filter(r=>r[5]>=a&&r[5]<b))}
+      Ledger.budget=()=>60000
+      month=new Date(2026,11,1);statsView=2;go(1)
+      window.hero=document.querySelector('.card')
+      window.original=JSON.stringify(rows)
+    }""")
+    assert page.evaluate('queries===1 && rows.length===11')
+    def facet(key):
+        page.click(f'[data-section="{key}"]')
+        assert page.evaluate('hero.isConnected && queries===1')
+    def chip(card, label):
+        page.locator('#lab'+card+' .choices button',has_text=label).first.click()
+    for name in ['生命时间账单','消费连击侦探','消费 DNA','本福特定律','消费引力星球','平行宇宙定投模拟器']:
+        assert name in page.inner_text('#labBody')
+    facet('flow')
+    assert page.locator('#sankey').count() and not page.locator('.experiment,#poster').count()
+    facet('tools')
+    assert page.locator('#posterCanvas').count() and not page.locator('.experiment,#sankey').count()
+    facet('fun')
+    assert page.locator('.experiment').count()==6 and not page.locator('#poster,#sankey').count()
+    assert page.evaluate('!posterObserver')
+    for theme in ('light','dark'):
+        page.emulate_media(color_scheme=theme)
+        for width in (320,390):
+            page.set_viewport_size(dict(width=width,height=844))
+            page.evaluate('syncTheme()')
+            assert page.evaluate("""()=>document.body.scrollWidth<=innerWidth &&
+              [...document.querySelectorAll('.experiment,.facets,.choices')].every(e=>e.scrollWidth<=e.clientWidth)""")
+        page.locator('#labBody').screenshot(path=f'out/lab-fun-{theme}.png',style='nav{visibility:hidden}')
+    page.emulate_media(color_scheme='light')
+    assert '50.0 小时' in page.inner_text('#labTime')
+    assert page.locator('.workGrid i').count()==22
+    assert page.evaluate("document.querySelector('.workGrid i:nth-child(7)').style.getPropertyValue('--fill')")=='25%'
+    page.evaluate("window.comboNode=$('labCombo')")
+    for wage,hours in [(30,16.7),(50,10),(80,6.3),(120,4.2),(200,2.5)]:
+        chip('Time',f'¥{wage}/h')
+        assert f'{hours:.1f} 小时' in page.inner_text('#labTime')
+    chip('Time','自动')
+    assert page.evaluate('comboNode.isConnected')
+    for sel,note in [('#labTime button.fact','基金'),('.rail button:nth-child(2)','青茶')]:
+        page.locator(sel).first.click()
+        assert page.input_value('#note')==note
+        page.evaluate('back()')
+    combo=page.inner_text('#labCombo')
+    for expected in ('3 笔','139.80','+28分','+120分','1天12小时','16天3小时','14.3%'):
+        assert expected in combo, combo
+    assert '0.54' in page.inner_text('#labDna')
+    for label,expected in [('多元度','香农熵'),('夜行度','10.0%'),('连击度','3 / 9'),('弹性比','189.80'),('投资防御','正结余'),('集中度','基尼系数')]:
+        chip('Dna',label)
+        assert expected in page.inner_text('#labDna .insight')
+    assert '近6月 · 10 笔' in page.inner_text('.sample')
+    chip('Benford','本月')
+    for expected in ('59%','2 笔 · 22.2%','55.6%','19.90 × 2'):
+        assert expected in page.inner_text('#labBenford'), page.inner_text('#labBenford')
+    chip('Benford','近6月')
+    chip('Sandbox','按商户')
+    assert '基金' in page.inner_text('#labSandbox')
+    chip('Sandbox','按分类')
+    planets=page.locator('.planets g')
+    assert planets.count()==6
+    for i in (0,1):
+        planets.nth(i).click()
+    for expected in ('+¥ 300.00','1,240.00 → ¥ 1,540.00','71.3% → 88.5%','83.3% → 33.3%'):
+        assert expected in page.inner_text('#labSandbox'), page.inner_text('#labSandbox')
+    planets.first.click()
+    assert '+¥ 100.00' in page.inner_text('#labSandbox')
+    page.get_by_text('全部恢复',exact=True).click()
+    assert not page.locator('.planets [aria-pressed=true]').count()
+    assert '39.80' in page.inner_text('#labInvest')
+    chip('Invest','购物')
+    for rate in (3,6,10):
+        chip('Invest',str(rate)+'%')
+        r=rate/1200
+        text=page.inner_text('#labInvest')
+        for n in (12,36,60):
+            fv=100*((1+r)**n-1)/r
+            assert f'{fv-100*n:,.2f}' in text
+        for expected in (f'{fv:,.2f}','¥66.67','200.00','230.00'):
+            assert expected in text, text
+    facet('all')
+    assert page.evaluate("hero.isConnected && queries===1 && JSON.stringify(rows)===original && !!$('posterCanvas')")
+    # Degenerate ledgers, capped future gaps, and deterministic non-overlapping layouts.
+    assert page.evaluate("""()=>{
+      for(const amounts of [[1],[1,1,1,1,1,1],[100000,500,200,20,5,1],[60,55,50,45,40,35]]){
+        const items=amounts.map(total=>({total})),nodes=planetLayout(items)
+        if(JSON.stringify(nodes)!==JSON.stringify(planetLayout(items)))return false
+        for(const [i,a] of nodes.entries()){
+          if(a.x<a.r||a.x+a.r>320||a.y<a.r||a.y+a.r>192)return false
+          if(nodes.slice(0,i).some(b=>Math.hypot(a.x-b.x,a.y-b.y)<a.r+b.r))return false
+        }
+      }
+      return true
+    }""")
+    page.evaluate("Ledger.rows=()=>'[]';window.rev++;refresh()")
+    assert page.locator('.experiment').count()==6 and '暂无' in page.inner_text('#labInvest')
+    page.evaluate("""()=>{
+      Ledger.rows=()=>JSON.stringify([[500,-900000,'交通','','手动',+new Date(2026,11,31,23)]])
+      window.rev++;refresh()
+    }""")
+    assert '已透支本月工时' in page.inner_text('#labTime') and '50.00' in page.inner_text('#labTime')
+    assert '29天12小时' in page.inner_text('#labCombo') and '基尼系数 0.00' in page.inner_text('#labDna')
+    assert 'NaN' not in page.inner_text('#labBody')
+    page.evaluate("""()=>{
+      [Ledger.rows,Ledger.budget,window.rev]=oldBridge
+      investRate=6;refresh()
+    }""")
     # Test Memo Autocomplete Chips & Learned Historical Category in Add Bill Sheet
     page.emulate_media(color_scheme='light')
     page.click('.add')
@@ -1071,6 +1204,7 @@ with sync_playwright() as driver:
         assert 840+(count-1)*140<=duration<=1010+(count-1)*140
         cleaned()
     page.click('.add')
+    sheet.evaluate('s=>Promise.all(s.getAnimations().map(a=>a.finished))')
     for width,height in [(320,680),(390,844)]:
         page.set_viewport_size(dict(width=width,height=height))
         for scheme in ('dark','light'):

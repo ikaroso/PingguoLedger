@@ -54,7 +54,7 @@ function ensureYear(){
 }
 function updateLabCard(id){
  const {monthRows,rows6,rowsYear,out,inc,year}=labCache
- const render={
+ const render={...funCards,
    sankey:()=>labSankeyCard(monthRows,out,inc),
    latte:()=>labBigLatteCard(monthRows,out),
    merchants:()=>labMerchantCard(monthRows,rows6,rowsYear),
@@ -67,16 +67,24 @@ function updateLabCard(id){
  }
 }
 function labPanel(monthRows,out,inc){
+ Object.assign(labCache,{out,inc,budget:Ledger.budget(labCache.curKey)})
+ if(!labCache.fun)labCache.fun=prepareFun(monthRows,labCache.rows6)
+ return '<div class="labBanner box"><div class="row"><span class="catTitle"><i class="ic sm" style="--ic-bg:#8b6fc722;--ic-fg:#8b6fc7">'+icon('实验')+'</i><span><b>实验性统计功能</b><small>全部纯本地离线运算 · 点击图表与条目可下钻查看</small></span></span><span class="pill labTag">LAB</span></div>'+labFilters()+'</div><div id="labBody">'+labBody()+'</div>'
+}
+function labBody(){
+ let html=''
+ if(labSection==='all'||labSection==='fun')html+=Object.values(funCards).map(render=>render()).join('')
+ if(labSection==='fun')return html
+ const {monthRows,out,inc}=labCache
  const now=new Date(),y=month.getFullYear(),m=month.getMonth()
  const curKey=monthKeyOf(month),prevKey=monthKeyOf(shift(-1))
  const totalDays=new Date(y,m+1,0).getDate()
- const curStart=+month,nextStart=+shift(1)
+ const nextStart=+shift(1)
  const mode=isThisMonth()?'cur':nextStart<=+now?'past':'future'
  const elapsed=mode==='cur'?now.getDate():mode==='past'?totalDays:0
  const remaining=Math.max(0,totalDays-elapsed)
 
  const {rows6,rowsYear}=labCache
- labCache.out=out;labCache.inc=inc
 
  // Build 6-month buckets
  const buckets=[]
@@ -106,20 +114,22 @@ function labPanel(monthRows,out,inc){
  }
  const curB=bMap.get(curKey)||{out:0,inc:0,cats:Object.create(null)},prevB=bMap.get(prevKey)||{out:0,inc:0,cats:Object.create(null)}
 
- return '<div class="labBanner box"><div class="row"><span class="catTitle"><i class="ic sm" style="--ic-bg:#8b6fc722;--ic-fg:#8b6fc7">'+icon('实验')+'</i><span><b>实验性统计功能</b><small>全部纯本地离线运算 · 点击图表与条目可下钻查看</small></span></span><span class="pill labTag">LAB</span></div></div>'+
+ if(labSection!=='tools')html+=
    labBurndownCard(monthRows,out,prevDaily,totalDays,elapsed,remaining,mode)+
    (partial?labTrendCard(buckets,period.get(curKey),period.get(prevKey),elapsed):labTrendCard(buckets,curB,prevB,0))+
    labSankeyCard(monthRows,out,inc)+
    labBigLatteCard(monthRows,out)+
-   labLifestyleCard(monthRows,out,y,m,elapsed)+
+   labLifestyleCard(monthRows,out,y,m,elapsed)
+ if(labSection!=='flow')html+=
    labMerchantCard(monthRows,rows6,rowsYear)+
    labRadarCard(rows6,monthRows,buckets,curKey,prevKey)+
    labPosterCard(monthRows,rowsYear,out,inc,y,m)
+ return html
 }
 
 // 1. Budget Burn-down & Month-End Forecast
 function labBurndownCard(monthRows,out,prevDaily,totalDays,elapsed,remaining,mode){
- const maxBudget=Ledger.budget(monthKeyOf(month))
+ const maxBudget=labCache.budget
  const daily=new Array(totalDays).fill(0)
  for(const [,n,,,,t] of monthRows){
    if(n<0){const di=new Date(t).getDate()-1;if(di>=0&&di<totalDays)daily[di]-=n}
@@ -653,4 +663,277 @@ function exportPosterPng(){
    a.href=dataUrl;a.download=d.fileName;a.click()
    toast('已生成总结海报 PNG')
  }
+}
+
+// Creative experiments share one chronological index per ledger revision.
+let labSection='all',labWageCents=0,dnaMetric=0,investRate=6
+const funCards={labTime:labTimeCostCard,labCombo:labComboCard,labDna:labDnaCard,
+ labBenford:labBenfordCard,labSandbox:labSandboxCard,labInvest:labInvestCard}
+function labFilters(){
+ return '<div class="facets">'+Object.entries({all:'全部',fun:'趣味洞察',flow:'现金流',tools:'商户与海报'}).map(([k,v])=>
+ `<button data-section="${k}" aria-pressed="${k===labSection}" onclick="setLabSection('${k}')">${v}</button>`).join('')+'</div>'
+}
+function setLabSection(key){
+ if(key===labSection)return
+ haptic(0)
+ labSection=key
+ for(const b of document.querySelectorAll('.facets button'))b.setAttribute('aria-pressed',b.dataset.section===key)
+ disconnectPoster()
+ $('labBody').innerHTML=labBody()
+ if($('posterCanvas'))mountPoster()
+}
+function prepareFun(rows,rows6){
+ const paid=rows.filter(r=>r[1]<0).sort((a,b)=>a[5]-b[5]),six=rows6.filter(r=>r[1]<0)
+ const groups=[],cats=new Map(),days=new Map()
+ let group,drinks=0
+ for(const r of paid){
+   const [,n,c,,,t]=r,k=c.split('·')[0],d=day(new Date(t))
+   cats.set(k,(cats.get(k)||0)-n)
+   days.set(d,(days.get(d)||0)+1)
+   if(c==='餐饮·饮品甜点')drinks-=n
+   if(!group||t-group.last>7200000){
+     group={items:[],total:0}
+     groups.push(group)
+   }
+   group.last=t;group.items.push(r);group.total-=n
+ }
+ const combos=groups.filter(g=>g.items.length>1).sort((a,b)=>b.items.length-a.items.length||b.total-a.total)
+ const categories=Array.from(cats,([label,total])=>({label,total})).sort((a,b)=>b.total-a.total)
+ const shops=aggregateMemos(paid).sort((a,b)=>b.total-a.total)
+ const frequent=shops.filter(s=>s.topCat!=='投资').sort((a,b)=>b.count-a.count).slice(0,2)
+ const picks=[{label:'饮品甜点',total:drinks},...['购物','娱乐','服饰'].map(label=>({label,total:cats.get(label)}))]
+ const seen=new Set()
+ const sources=[...picks.filter(p=>p.total),...frequent,...categories.filter(p=>p.label!=='投资')]
+   .filter(p=>p.total>0&&!seen.has(p.label)&&(seen.add(p.label),true)).slice(0,4)
+ return {paid,six,days,combos,categories,shops,sources,pick:0,invest:cats.get('投资')||0,
+   view:'cat',removed:new Set(),scope:paid.length<10&&six.length>paid.length?'6m':'month'}
+}
+function experiment(id,title,body){
+ return `<section class="box labCard experiment" id="${id}"><h3>${title}</h3>${body||'<p>本月还没有实付支出，记一笔再来看看吧。</p>'}</section>`
+}
+function choices(labels,idx,handler,cls=''){
+ return `<div class="choices ${cls}">`+labels.map((s,i)=>`<button aria-pressed="${i===idx}" onclick="${handler}(${i})">${escapeText(s)}</button>`).join('')+'</div>'
+}
+function funChange(id){haptic(0);updateLabCard(id)}
+const labPct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'—'
+function labLine(label,value){
+ return `<div class="fact"><span>${escapeText(label)}</span><b>${value}</b></div>`
+}
+function setWage(i){labWageCents=wages[i];funChange('labTime')}
+const wages=[0,3000,5000,8000,12000,20000]
+function labTimeCostCard(){
+ const {inc,out,fun:{paid,shops}}=labCache
+ const wage=labWageCents||(inc>0?Math.max(1000,Math.round(inc/174)):5000)
+ const hours=out/wage,days=hours/8
+ const cost=n=>`${(n/wage).toFixed(1)} 小时 · ${(n/wage/8).toFixed(1)} 天`
+ const shop=shops.find(s=>s.count>=2)||shops[0]
+ return experiment('labTime','⏳ 生命时间账单 · 打工时薪透镜',out&&`
+ <p>本月花掉 <em>${hours.toFixed(1)} 小时</em> 打工时间<br>≈ ${days.toFixed(1)} 个工作日 · 时薪 ¥${money(wage)}</p>
+ <div class="workGrid ${days>22?'over':''}">${Array.from({length:22},(_,i)=>`<i style="--fill:${100*clamp(days-i,0,1)}%"></i>`).join('')}</div>
+ <small>${days>22?'已透支本月工时':'每格 8 小时 · 共 22 个工作日'}</small>
+ ${choices(wages.map(w=>w?'¥'+w/100+'/h':'自动'),wages.indexOf(labWageCents),'setWage','thirds')}
+ ${paid.slice().sort((a,b)=>a[1]-b[1]).slice(0,3).map(([id,n,c,note])=>`<button class="fact" onclick="edit(${id})"><span>${escapeText(note||c)}</span><b>${cost(-n)} ›</b></button>`).join('')}
+ ${shop?labLine('累计 · '+shop.label,cost(shop.total)):''}`)
+}
+function labGap(ms){
+ const m=Math.floor(ms/60000),h=Math.floor(m/60)
+ return h>=24?Math.floor(h/24)+'天'+h%24+'小时':h?h+'时'+m%60+'分':m+'分'
+}
+function labComboCard(){
+ const {paid,combos,days}=labCache.fun,best=combos[0]
+ const end=Math.min(Date.now(),+shift(1))
+ let last=+month,longest=0
+ for(const r of paid){
+   if(r[5]>end)break
+   longest=Math.max(longest,r[5]-last);last=r[5]
+ }
+ longest=Math.max(longest,end-last)
+ const multi=[...days.values()].filter(n=>n>=2).length
+ const avg=paid.length>1?labGap((paid[paid.length-1][5]-paid[0][5])/(paid.length-1)):'—'
+ return experiment('labCombo','⚡ 破窗效应 & 消费连击侦探',paid.length&&`
+ <p>${best?`最强连击 <em>${best.items.length} 笔</em> · 共 ¥ ${fmtMoney(best.total)}`:'每笔消费都相隔超过两小时，暂无连击。'}</p>
+ ${best?`<small>相邻两笔间隔不超过 2 小时</small><div class="rail">${best.items.map(([id,n,c,note,,t],i)=>{
+   const d=new Date(t)
+   return `<button onclick="edit(${id})"><small>${d.getDate()}日 ${time(d)}</small><span>${escapeText(note||c)}</span><b>¥${money(-n)}</b><small>${i?'+'+Math.floor((t-best.items[i-1][5])/60000)+'分':'起点'}</small></button>`
+ }).join('')}</div>`:''}
+ ${labLine('平均冷静间隔',avg)+labLine('最长一分不花',labGap(longest))+labLine('破窗连买概率',labPct(multi,days.size))}
+ <small>${days.size} 个消费日中，有 ${multi} 天买了不止一笔。</small>`)
+}
+function pickDnaMetric(idx){dnaMetric=idx;funChange('labDna')}
+function dnaProfile(scores,n){
+ const profiles=[
+ ['大件精准狙击手','少数大单就能改写整月账单。'],['都市生活体验家','预算分到各处，生活没有偏科。'],
+ ['午夜消费夜行侠','入夜后，钱包才开始上班。'],['多巴胺连锁反应体','第一笔是开关，下一笔来得很快。'],
+ ['都市生活体验家','钱包给快乐留足了空间。'],['冷静的复利机器','留给未来的钱，占据了主场。']]
+ const peak=Math.max(...scores)
+ if(peak<50)return n>=5&&scores[0]<30?['碎银细水长流派','小额支出均匀铺开，也能积少成多。']:['极简克制苦行僧','消费集中在少数日常需要。']
+ return profiles[scores.indexOf(peak)]
+}
+function labDnaCard(){
+ const {out,inc,fun:{paid,invest,categories,combos}}=labCache,n=paid.length
+ const title='🧬 消费 DNA 频谱与人格解码'
+ if(!n)return experiment('labDna',title,'')
+ let night=0,flex=0
+ for(const [,a,c,,,t] of paid){
+   const h=new Date(t).getHours()
+   if(h>=21||h<5)night-=a
+   if(/^(购物|娱乐|服饰|其他)(·|$)|^餐饮·(饮品甜点|夜宵)$/.test(c))flex-=a
+ }
+ const amounts=paid.map(r=>-r[1]).sort((a,b)=>a-b)
+ const g=2*amounts.reduce((sum,a,i)=>sum+(i+1)*a,0)/(n*out)-(n+1)/n
+ const entropy=categories.reduce((h,{total})=>h-total/out*Math.log(total/out),0)/Math.log(Math.max(2,categories.length))
+ const hits=combos.reduce((s,c)=>s+c.items.length,0)
+ const scores=[g,entropy,night/out,hits/n,flex/out,(invest+Math.max(0,inc-out))/(inc||out)].map(x=>clamp(Math.round(100*x),0,100))
+ const [name,comment]=dnaProfile(scores,n)
+ const names=['集中度','多元度','夜行度','连击度','弹性比','投资防御']
+ const explain=[`基尼系数 ${g.toFixed(2)}，越接近 1，支出越集中在少数大单。`,`归一化香农熵 ${entropy.toFixed(2)}，衡量 ${categories.length} 个一级分类的金额是否均衡。`,
+ `21:00 至次日 04:59 花了 ¥${money(night)}，占支出 ${labPct(night,out)}。`,`${hits} / ${n} 笔落在两小时连击内。`,
+ `购物、娱乐、服饰、其他、饮品甜点和夜宵共 ¥${money(flex)}。`,inc?'投资支出加正结余，再除以收入，最高 100 分。':'无收入时采用投资占总支出的比例。']
+ const point=(i,r)=>[160+Math.sin(i*Math.PI/3)*r,94-Math.cos(i*Math.PI/3)*r]
+ const ring=values=>values.map((v,i)=>point(i,v).join(',')).join(' ')
+ return experiment('labDna',title,`
+ <p><em>${name}</em><br>${comment}</p>
+ <svg class="labSvg" viewBox="0 0 320 222" aria-label="六维消费雷达与逐笔金额频谱">
+ ${[22,44,66].map(r=>`<polygon points="${ring(names.map(()=>r))}" fill="none" stroke="var(--line)"/>`).join('')}
+ ${names.map((label,i)=>{
+   const [x,y]=point(i,84),active=i===dnaMetric
+   return `<path d="M160 94L${point(i,66)}" stroke="${active?'var(--green)':'var(--line)'}"/><text x="${x}" y="${y+4}" text-anchor="${i%3===0?'middle':i<3?'start':'end'}" fill="${active?'var(--green)':'var(--sub)'}">${label}</text>`
+ }).join('')}
+ <polygon points="${ring(scores.map(v=>v*.66))}" fill="currentColor" fill-opacity=".2" stroke="currentColor" stroke-width="2"/>
+ ${scores.map((v,i)=>{const [x,y]=point(i,v*.66);return `<circle cx="${x}" cy="${y}" r="${i===dnaMetric?5:2.5}" fill="currentColor"/>`}).join('')}
+ ${paid.map(([,a,c],i)=>{
+   const h=28*Math.log1p(-a)/Math.log1p(amounts[n-1]),w=304/n
+   return `<rect x="${8+w*i}" y="${220-h}" width="${w*.86}" height="${h}" rx="${Math.min(2,w/5)}" fill="${catColor(c)}"/>`
+ }).join('')}</svg>
+ <small>按时间顺序 · 颜色代表分类，高度按金额对数缩放</small>
+ ${choices(names.map((s,i)=>s+' '+scores[i]),dnaMetric,'pickDnaMetric','thirds')}
+ <div class="insight">${explain[dnaMetric]}</div>`)
+}
+function setBenford(i){labCache.fun.scope=i?'6m':'month';funChange('labBenford')}
+function labBenfordCard(){
+ const {scope,paid,six}=labCache.fun,list=scope==='month'?paid:six,n=list.length
+ const title='🎲 本福特定律 & 尾数陷阱实验室'
+ const tabs=choices(['本月','近6月'],Number(scope==='6m'),'setBenford')
+ if(!n)return experiment('labBenford',title,tabs+'<p>这段时间还没有实付支出。</p>')
+ const counts=Array(9).fill(0),freq=new Map()
+ let traps=0,round=0,mode=0
+ for(const [,a] of list){
+   const v=-a
+   counts[Number(String(v)[0])-1]++
+   if([90,99,80,88].includes(v%100)||v%1000===900)traps++
+   if(v%1000===0)round++
+   freq.set(v,(freq.get(v)||0)+1)
+   if(freq.get(v)>(freq.get(mode)||0))mode=v
+ }
+ const theory=counts.map((_,i)=>Math.log10(1+1/(i+1))),actual=counts.map(v=>v/n)
+ const diffs=actual.map((p,i)=>Math.abs(p-theory[i])),mad=diffs.reduce((a,b)=>a+b)/9
+ const peak=diffs.indexOf(Math.max(...diffs)),fit=Math.max(0,Math.round(100-mad*400))
+ const scale=100/Math.max(...actual,...theory),x=i=>24+i*34,y=p=>115-p*scale
+ const line=theory.map((p,i)=>i?`C${x(i)-17} ${y(theory[i-1])} ${x(i)-17} ${y(p)} ${x(i)} ${y(p)}`:`M24 ${y(p)}`).join('')
+ return experiment('labBenford',title,`
+ <p><span class="sample">${scope==='6m'?'近6月':'本月'} · ${n} 笔</span>首位契合度 <em>${fit}%</em></p>
+ ${tabs}
+ <svg class="labSvg" viewBox="0 0 320 143">
+ ${actual.map((p,i)=>`<rect x="${x(i)-10}" y="${y(p)}" width="20" height="${p*scale}" rx="3" fill="currentColor" opacity="${i===peak?1:.35}"/><text x="${x(i)}" y="134" text-anchor="middle">${i+1}</text>`).join('')}
+ <path d="${line}" fill="none" stroke="var(--ink)" stroke-width="2"/>
+ ${theory.map((p,i)=>`<circle cx="${x(i)}" cy="${y(p)}" r="3" fill="var(--ink)"/>`).join('')}</svg>
+ <small>首位 ${peak+1} 偏差最大 · 实测柱 ${labPct(actual[peak],1)} / 理论线 ${labPct(theory[peak],1)}</small>
+ ${labLine('尾数陷阱',traps+' 笔 · '+labPct(traps,n))+labLine('整十或整百',labPct(round,n))+labLine('宿命高频金额',freq.get(mode)>1?`¥ ${money(mode)} × ${freq.get(mode)}`:'暂无重复')}
+ <small>仅供趣味对照，小样本和固定定价都会影响分布。</small>`)
+}
+
+// Golden-angle seed, then separate intersecting discs within the viewport.
+// Six maximum-size discs still fit the fallback lattice.
+function planetLayout(items){
+ const nodes=items.map(({total},i)=>({
+   r:22+24*Math.sqrt(total/items[0].total),
+   x:160+55*Math.sqrt(i)*Math.cos(i*2.4),y:96+40*Math.sqrt(i)*Math.sin(i*2.4)
+ }))
+ for(let pass=0;pass<80;pass++){
+   let overlap=0
+   nodes.forEach((a,i)=>{
+     for(let j=0;j<i;j++){
+       const b=nodes[j],dx=a.x-b.x,dy=a.y-b.y,d=Math.hypot(dx,dy)
+       const delta=a.r+b.r+5-d
+       if(delta<=0)continue
+       overlap=Math.max(overlap,delta)
+       const mx=delta/2*(d?dx/d:1),my=delta/2*(d?dy/d:0)
+       a.x+=mx;a.y+=my;b.x-=mx;b.y-=my
+     }
+   })
+   for(const a of nodes){
+     a.x=clamp(a.x,a.r+1,319-a.r);a.y=clamp(a.y,a.r+1,191-a.r)
+   }
+   if(overlap<.1&&pass>0)return nodes
+ }
+ nodes.forEach((a,i)=>{a.x=56+i%3*104;a.y=i<3?48:144})
+ return nodes
+}
+function setPlanetView(i){
+ const f=labCache.fun
+ f.view=i?'memo':'cat';f.removed.clear();funChange('labSandbox')
+}
+function togglePlanet(i){
+ const {removed}=labCache.fun
+ if(i<0)removed.clear()
+ else if(!removed.delete(i))removed.add(i)
+ funChange('labSandbox')
+}
+function labSandboxCard(){
+ const {out,inc,budget,fun:{view,categories,shops,removed}}=labCache
+ const items=(view==='cat'?categories:shops).slice(0,6)
+ const tabs=choices(['按分类','按商户'],Number(view==='memo'),'setPlanetView')
+ const title='🪐 消费引力星球 · 假如没买它'
+ if(!items.length)return experiment('labSandbox',title,tabs+'<p>还没有可模拟的支出，试试给账单加个备注。</p>')
+ const saved=items.reduce((s,p,i)=>s+(removed.has(i)?p.total:0),0),left=out-saved
+ const planets=planetLayout(items).map(({x,y,r},i)=>{
+   const {label,total}=items[i],off=removed.has(i),chars=Array.from(label),limit=Math.floor(r/7)
+   const short=chars.length>limit?chars.slice(0,limit-1).join('')+'…':label
+   return `<g transform="translate(${x} ${y})" role="button" tabindex="0" aria-pressed="${off}" onclick="togglePlanet(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();togglePlanet(${i})}">
+   <title>${escapeText(label)} · ¥${money(total)}</title>
+   <circle r="${r}" fill="${off?'none':'url(#planetLight)'}" stroke="currentColor" stroke-opacity=".55" stroke-dasharray="${off?'4 4':'none'}"/>
+   <text y="-2" font-weight="700">${escapeText(short)}</text><text y="12" font-size="${r<30?10:12}">${labPct(total,out)}</text></g>`
+ }).join('')
+ return experiment('labSandbox',title,`
+ <p>${saved?`假如没买，省下 <em>+¥ ${fmtMoney(saved)}</em>`:`最大引力来自 <em>${escapeText(items[0].label)}</em> · ${labPct(items[0].total,out)}`}</p>
+ ${tabs}
+ <svg class="labSvg planets" viewBox="0 0 320 192">
+ <defs><radialGradient id="planetLight" cx=".32" cy=".23" r=".82"><stop stop-color="var(--surface)"/><stop offset=".62" stop-color="var(--green-tint)"/><stop offset="1" stop-color="var(--green)" stop-opacity=".42"/></radialGradient></defs>${planets}</svg>
+ <small>轻点星球可多选抹除，再点恢复。模拟不改动账本。</small>
+ ${saved?`<div class="insight">原账面 → 平行账面
+ ${labLine('结余',signedYuan(inc-out)+' → '+signedYuan(inc-left))}
+ ${inc?labLine('储蓄率',labPct(inc-out,inc)+' → '+labPct(inc-left,inc)):''}
+ ${budget?labLine('预算水位',labPct(out,budget)+' → '+labPct(left,budget)):''}
+ <button onclick="togglePlanet(-1)">全部恢复</button></div>`:''}`)
+}
+function setInvestPick(key){labCache.fun.pick=key;funChange('labInvest')}
+function setInvestRate(r){investRate=r;funChange('labInvest')}
+function chooseRate(i){setInvestRate([3,6,10][i])}
+function labInvestCard(){
+ const {out,fun:{sources,pick,invest,six}}=labCache
+ const title='📈 平行宇宙定投模拟器'
+ const total=six.reduce((s,[,n,c])=>c.split('·')[0]==='投资'?s-n:s,0),life=out-invest
+ const reality=`<h3>消费 vs 投资能量比</h3><p>${life?`每花 ¥100 日常消费，投入 <b>¥${money(invest*10000/life)}</b>`:'本月暂无日常消费'}</p>
+ ${labLine('本月投资','¥ '+fmtMoney(invest))+labLine('近 6 月投资','¥ '+fmtMoney(total))}`
+ if(!sources.length)return experiment('labInvest',title,'<p>有日常消费后，就能试算每月定投。</p>'+reality)
+ const P=sources[pick].total,r=investRate/1200
+ const fv=n=>P*((1+r)**n-1)/r
+ const x=n=>10+5*n,y=v=>143-107*v/fv(60)
+ const curve=Array.from({length:61},(_,i)=>`${x(i)},${y(fv(i))}`).join(' ')
+ const terms=[12,36,60]
+ const endpoint=n=>{
+   const yuan=fv(n)/100
+   return yuan>=1e8?(yuan/1e8).toFixed(1)+'亿':yuan>=1e4?(yuan/1e4).toFixed(1)+'万':Math.round(yuan)
+ }
+ return experiment('labInvest',title,`
+ <p>每月改投 ¥${fmtMoney(P)}，5 年后约 <em>¥ ${fmtMoney(fv(60))}</em></p>
+ ${choices(sources.map(s=>s.label),pick,'setInvestPick')+choices(['3% 稳健','6% 指数','10% 进取'],[3,6,10].indexOf(investRate),'chooseRate','thirds')}
+ <svg class="labSvg" viewBox="0 0 320 152">
+ <polygon fill="currentColor" opacity=".09" points="${curve} 310,143"/>
+ <path d="M10 143L310 ${y(P*60)}" stroke="var(--sub)" stroke-dasharray="4 4"/>
+ <polyline fill="none" stroke="currentColor" stroke-width="2.5" points="${curve}"/>
+ ${terms.map(n=>`<circle cx="${x(n)}" cy="${y(fv(n))}" r="4" fill="currentColor"/><text x="${x(n)}" y="${y(fv(n))-12}" text-anchor="${n===12?'middle':'end'}">${n/12}年 ¥${endpoint(n)}</text>`).join('')}</svg>
+ <small>虚线为本金，实线为复利终值 · 月末投入，仅供模拟</small>
+ ${terms.map(n=>labLine(n/12+' 年本金 '+fmtMoney(P*n),`收益 +${fmtMoney(fv(n)-P*n)}`)).join('')}
+ ${reality}`)
 }

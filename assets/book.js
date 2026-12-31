@@ -345,8 +345,8 @@ function done(msg,cents,memo){
  toast(msg+'\n'+detail,3200)
 }
 function toast(msg,duration=1500){
- clearTimeout(timer);$('toast').textContent=msg;$('toast').style.display='block'
- timer=setTimeout(()=>$('toast').style.display='none',duration)
+ clearTimeout(timer);$('toast').textContent=msg;$('toast').classList.add('show')
+ timer=setTimeout(()=>$('toast').classList.remove('show'),duration)
 }
 function removeBill(){
  if($('delete').textContent==='删除'){$('delete').textContent='确认删除';$('delete').classList.add('armed');return}
@@ -464,7 +464,8 @@ document.addEventListener('pointermove',e=>{
    p.drag=true
    p.wrap.classList.add('swiping')
  }
- p.offset=clamp(p.startOffset+dx,p.startOffset<-84?-112:-92,0)
+ const limit=p.startOffset<-84?-104:-84,raw=Math.min(0,p.startOffset+dx)
+ p.offset=raw<limit?limit-Math.min(18,(limit-raw)*.25):raw
  p.bill.style.transform='translateX('+p.offset+'px)'
 })
 document.addEventListener('pointerup',e=>{
