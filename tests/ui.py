@@ -10,7 +10,7 @@ with sync_playwright() as driver:
       revision:()=>String(window.rev||0),setSensorActive:v=>{window.sensor=v;window.sensorChanges=(window.sensorChanges||0)+1},inbox:()=>0,prompts:()=>true,overlay:()=>false,canNotify:()=>true,
       haptic:s=>{window.haptics=(window.haptics||0)+1},
       getPref:(k,d)=>k in prefs?prefs[k]:d,setPref:(k,v)=>{prefs[k]=String(v)},
-      appInfo:()=>JSON.stringify(['2.4.1',46,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
+      appInfo:()=>JSON.stringify(['2.4.2',47,'cn.pingguo.ledger']),copy:t=>{window.copied=t},
       exportPng:(name,b64)=>{window.exportedPng={name,len:b64.length,size:Array.from(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)).slice(16,24))};toast('已保存总结海报 PNG',2600)},
       totalBills:()=>data.length,exportCsv:()=>{window.exported=(window.exported||0)+1;toast('已导出 '+data.length+' 笔记录到 CSV',3200)},
       budget:()=>0,setBudget:(key,n)=>{Ledger.budget=()=>n},hasSound:()=>false,silence:()=>{},play:()=>{window.plays=(window.plays||0)+1},
@@ -489,7 +489,7 @@ with sync_playwright() as driver:
     page.click('#aboutBtn')
     page.wait_for_selector('.about')
     about_text=page.inner_text('.about')
-    for expected in ('苹果小账本','2.4.1','Build 46','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
+    for expected in ('苹果小账本','2.4.2','Build 47','cn.pingguo.ledger','Yukai Ping','pingyukai@foxmail.com'):
         assert expected in about_text, expected
     page.wait_for_timeout(250)
     page.screenshot(path='out/about.png')
@@ -544,6 +544,7 @@ with sync_playwright() as driver:
       const ts=new Date('2026-12-30T17:15:08').getTime()
       const list=[[ts,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]
       for(let i=1;i<65;i++)list.push([ts-i*60000,'微信','通知','已自动记账'])
+      list[1].push('标题：<b>私密商户</b>\\n正文：已支付¥987.65 & '+ 'X'.repeat(300))
       Ledger.diagnostics=()=>JSON.stringify([true,true,list])
       Ledger.diagnose=()=>JSON.stringify({notifyGrant:true,notifyLive:true,accessGrant:false,accessLive:false,overlay:false,canNotify:true,channelOk:true,batteryOk:false,review:true,prompts:true,delay:200,timeout:0,pending:1,device:'Xiaomi 24031PN0DC · Android 15 (API 35)'})
       refresh()
@@ -551,6 +552,26 @@ with sync_playwright() as driver:
     assert '共 65 条' in page.inner_text('main')
     assert '2026-12-30 17:15:08' in page.inner_text('.event')
     assert page.locator('.event').count()==50
+    detail='标题：<b>私密商户</b>\n正文：已支付¥987.65 & '+'X'*300
+    assert not page.locator('.event').first.locator('.eventDetail').count()
+    assert not page.locator('.eventDetail b').count()
+    preview=page.locator('.eventPreview')
+    assert preview.is_visible() and preview.text_content()==detail.replace('\n',' · ')
+    raw=page.locator('.eventRaw')
+    for width in (320,390):
+        page.set_viewport_size(dict(width=width,height=844))
+        for scheme in ('dark','light'):
+            page.emulate_media(color_scheme=scheme)
+            page.evaluate('syncTheme()')
+            assert raw.is_hidden() and preview.evaluate("e=>getComputedStyle(e).whiteSpace==='nowrap' && e.scrollWidth>e.clientWidth")
+            for expanded in (False,True):
+                if expanded:
+                    page.click('.eventSummary')
+                    assert raw.is_visible() and raw.text_content()==detail
+                assert page.evaluate("""[document.documentElement,...document.querySelectorAll('.event,.eventDetail,.eventSummary,.eventRaw')].every(e=>e.scrollWidth<=e.clientWidth)""")
+            page.click('.eventCopy')
+            assert page.evaluate('window.copied')==detail
+            page.click('.eventSummary')
     page.click('#diagMore')
     assert page.locator('.event').count()==65
     page.click('#runDiagnose')
@@ -560,7 +581,8 @@ with sync_playwright() as driver:
     page.wait_for_timeout(150)
     page.screenshot(path='out/diagnosis.png')
     page.click('#copyDiag')
-    assert '苹果小账本 v2.4.1' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
+    assert all(x not in page.evaluate('window.copied') for x in ('私密商户','<b>','正文：','987.65','XXXXX'))
+    assert '苹果小账本 v2.4.2' in page.evaluate('window.copied') and '悬浮窗未获焦点' in page.evaluate('window.copied')
     page.evaluate("""()=>{
       const ts=new Date('2026-12-30T17:15:10').getTime()
       Ledger.diagnostics=()=>JSON.stringify([true,true,[[ts,'支付宝','确认窗','后台悬浮窗已获得焦点'],[ts-2000,'支付宝','确认窗','悬浮窗未获焦点，将自动重试 (1/5)']]])

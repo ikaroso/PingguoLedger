@@ -138,7 +138,57 @@ public class Check {
    expect(s.expanded.equals("本月结余 −¥ 1,234,567.89 · 共 3 笔"));
    expect(NoticeSummary.amount(-1).equals("−0.01"));
  }
+ static void aggregatedWechat(){
+   String banner="[2条]微信支付: 已支付¥100.00";
+   for(boolean msg:new boolean[]{false,true}){
+     Rule.Result r=Rule.notification("微信","微信支付",banner,msg);
+     expect(r.cents==10000&&!r.prompt);
+     for(String title:new String[]{"小明","微信"})
+       expect(!Rule.notification("微信",title,banner,msg).known()&&!Rule.notification("微信",title,banner,msg).prompt);
+   }
+   for(String body:new String[]{"【12条】 微信支付 ： 已付款 ￥１，２００．５０","[3条]支付成功1200.50元","微信支付　已支付¥1200.50","[2条]微信支付: 免密扣款成功1200.50元"})
+     expect(Rule.notification("微信","微信支付",body,false).cents==120050);
+   expect("餐饮".equals(Rule.notification("微信","微信支付",banner+"\n商户：沙县小吃",false).category));
+   Rule.Result zero=Rule.notification("微信","微信支付","[2条]已支付¥0.00",false);
+   expect(zero.prompt&&zero.known()&&zero.cents==0);
+   expect(Rule.notification("微信","微信","【2条】微信支付：支付凭证",true).prompt);
+   expect(Rule.notification("微信","微信支付","[2条]微信支付: 付款凭证",false).prompt);
+   expect(Rule.notification("微信","微信支付",banner+"，优惠5元",false).prompt);
+   for(String next:new String[]{"微信支付: 已支付¥20.00","【3条】微信支付：付款成功 20元","已付款¥10"}){
+     Rule.Result multi=Rule.notification("微信","微信支付",banner+"\n"+next,false);
+     expect(multi.prompt&&!multi.known()&&multi.reason.equals("同一通知有多笔支出"));
+   }
+   Rule.Result page=Rule.inspect("支付成功\n沙县小吃（安庆居店）\n¥ 100.00\n返回商家",true);
+   expect(page.cents==10000&&"餐饮".equals(page.category));
+   for(String body:new String[]{"[0条]微信支付: 已支付¥100","[2条]好友: 已支付¥100","[2条]微信支付: 收款成功12元",
+       "[2条]微信支付: 已支付¥12，已退款","[2条]微信支付: 支付失败12元","[2条]微信支付: 营销活动满12元减3元",
+       "[2条]微信支付: 付款成功后可领券12元","[2条]微信支付: 免密支付签约成功","[2条]微信支付: 本月支出汇总12元",
+       "[2条]微信支付: 免密支付设置已更新"}){
+     Rule.Result r=Rule.notification("微信","微信支付",body,false);
+     if(r.prompt||r.cents!=0)throw new AssertionError(body);
+     n++;
+   }
+   Rule.Result chat=Rule.notification("微信","微信","[2条]微信支付: 支付成功 12元",true);
+   expect(!chat.prompt&&chat.cents==0);
+ }
+ static void diagnosticText(){
+   expect(Rule.clipDiagnostic(null).isEmpty()&&Rule.formatNotification(null," \t",true).isEmpty());
+   expect(Rule.clipDiagnostic(" A\tB\r\n \r C\001\177 \rD ").equals("A B\nC\nD"));
+   expect(Rule.formatNotification(" 微\n信 "," A\r\n\n B ",true).equals("标题：微 信 [消息]\n正文：A\nB"));
+   expect(Rule.formatNotification("微信",null,false).equals("标题：微信\n正文：（空）"));
+   expect(Rule.formatNotification(null,"内容",true).equals("正文：内容"));
+   String full=new String(new char[400]).replace('\0','字');
+   expect(Rule.clipDiagnostic(full).equals(full));
+   String suffix="…（共 401 字）";
+   int cut=400-suffix.length();
+   expect(Rule.clipDiagnostic(full+"字").equals(full.substring(0,cut)+suffix));
+   String prefix=full.substring(0,cut-1);
+   expect(Rule.clipDiagnostic(prefix+"😀"+full.substring(cut)).equals(prefix+suffix));
+   expect(Rule.clipDiagnostic(prefix+" "+full.substring(cut-1)).equals(prefix+suffix));
+ }
  public static void main(String[] args)throws Exception{
+   aggregatedWechat();
+   diagnosticText();
    notices();
    long now=800000000L;
    FreshExpenses q=new FreshExpenses("bad,9:1:0,2:x:3,1:2,0:3:800000000,4:5:800000001",now);

@@ -49,7 +49,7 @@ public class Receipts extends NotificationListenerService {
        if(a.extras==null||(a.flags&Notification.FLAG_GROUP_SUMMARY)!=0)continue;
        Rule.Result r=parse(a,"微信");
        if(!r.prompt)continue;
-       book.capture("微信",r,false,n.getPostTime(),n.getKey().hashCode());
+       book.capture("微信",r,false,n.getPostTime(),n.getKey().hashCode(),snapshot(a));
        found++;
      }
      return found==0?"没有找到可补记的微信支付通知":"已检查 "+found+" 条微信支付通知，请查看首页待确认列表";
@@ -85,19 +85,28 @@ public class Receipts extends NotificationListenerService {
  public void onNotificationPosted(StatusBarNotification n){
    String src=Rule.channel(n.getPackageName());
    if(src==null)return;
-   if(Math.abs(System.currentTimeMillis()-n.getPostTime())>120000){Diagnostics.log(src,false,"通知超过两分钟");return;}
    Notification a=n.getNotification();
-   if((a.flags&Notification.FLAG_GROUP_SUMMARY)!=0){Diagnostics.log(src,false,"分组摘要，已跳过");return;}
+   if(Math.abs(System.currentTimeMillis()-n.getPostTime())>120000){Diagnostics.log(src,false,"通知超过两分钟",snapshot(a));return;}
+   if((a.flags&Notification.FLAG_GROUP_SUMMARY)!=0){Diagnostics.log(src,false,"分组摘要，已跳过",snapshot(a));return;}
    Bundle b=a.extras;
    if(b==null){Diagnostics.log(src,false,"无通知内容");return;}
-   Rule.Result result=parse(a,src);
+   String title=title(b),text=body(b);
+   boolean msg=Notification.CATEGORY_MESSAGE.equals(a.category);
+   Rule.Result result=Rule.notification(src,title,text,msg);
+   String detail=Rule.formatNotification(title,text,msg);
    Book book=Book.of(this);
-   book.capture(src,result,false,n.getPostTime(),n.getKey().hashCode());
+   book.capture(src,result,false,n.getPostTime(),n.getKey().hashCode(),detail);
  }
  private static Rule.Result parse(Notification a,String src){
    Bundle b=a.extras;
-   String title=b.getCharSequence(Notification.EXTRA_TITLE,"").toString();
-   return Rule.notification(src,title.trim(),body(b),Notification.CATEGORY_MESSAGE.equals(a.category));
+   return Rule.notification(src,title(b),body(b),Notification.CATEGORY_MESSAGE.equals(a.category));
+ }
+ private static String title(Bundle b){
+   return b.getCharSequence(Notification.EXTRA_TITLE,"").toString().trim();
+ }
+ private static String snapshot(Notification a){
+   Bundle b=a.extras;
+   return b==null?"":Rule.formatNotification(title(b),body(b),Notification.CATEGORY_MESSAGE.equals(a.category));
  }
  private static String body(Bundle b){
    CharSequence full=b.getCharSequence(Notification.EXTRA_BIG_TEXT);

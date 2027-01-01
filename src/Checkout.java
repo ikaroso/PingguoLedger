@@ -65,7 +65,7 @@ public class Checkout extends AccessibilityService {
    String key=src+(result.known()?Long.toString(result.cents):"?");
    long now=android.os.SystemClock.elapsedRealtime();
    if((result.prompt||result.cents>0) && last.equals(key) && now-seen<60000){seen=now;return;}
-   Book.of(this).capture(src,result,true);
+   Book.of(this).capture(src,result,true,s);
    if(result.prompt||result.cents>0){last=key;seen=now;}
  }
 }

@@ -182,21 +182,27 @@ class Book extends SQLiteOpenHelper {
    return true;
  }
  private final java.util.concurrent.ExecutorService writer=java.util.concurrent.Executors.newSingleThreadExecutor();
- void capture(String source,Rule.Result result,boolean page){capture(source,result,page,System.currentTimeMillis(),0);}
- void capture(String source,Rule.Result result,boolean page,long stamp,long token){
-   if(result.cents<=0&&!result.prompt){Diagnostics.log(source,page,result.reason);return;}
-   boolean review=Prompt.review();
-   writer.execute(()->writeCapture(source,result,page,stamp,token,review));
+ void capture(String source,Rule.Result result,boolean page){capture(source,result,page,"");}
+ void capture(String source,Rule.Result result,boolean page,String detail){
+   capture(source,result,page,System.currentTimeMillis(),0,detail);
  }
- private synchronized void writeCapture(String source,Rule.Result result,boolean page,long stamp,long token,boolean review){
+ void capture(String source,Rule.Result result,boolean page,long stamp,long token){
+   capture(source,result,page,stamp,token,"");
+ }
+ void capture(String source,Rule.Result result,boolean page,long stamp,long token,String detail){
+   if(result.cents<=0&&!result.prompt){Diagnostics.log(source,page,result.reason,detail);return;}
+   boolean review=Prompt.review();
+   writer.execute(()->writeCapture(source,result,page,stamp,token,review,detail));
+ }
+ private synchronized void writeCapture(String source,Rule.Result result,boolean page,long stamp,long token,boolean review,String detail){
    try{
      if(Inbox.enqueue(this,getWritableDatabase(),source,result,stamp,token,review||Prompt.review())){
-       Diagnostics.log(source,page,result.cents>0?"待确认或已合并":result.reason+" · 待核对");return;
+       Diagnostics.log(source,page,result.cents>0?"待确认或已合并":result.reason+" · 待核对",detail);return;
      }
      boolean saved=record(source,result,stamp,token);
-     Diagnostics.log(source,page,saved?"已自动记账":"60 秒内同渠道同金额，已合并");
+     Diagnostics.log(source,page,saved?"已自动记账":"60 秒内同渠道同金额，已合并",detail);
      if(saved)Prompt.success("自动记账成功",result.cents,result.category,"");
-   }catch(SQLiteException e){Diagnostics.log(source,page,"写入失败，请检查存储空间");}
+   }catch(SQLiteException e){Diagnostics.log(source,page,"写入失败，请检查存储空间",detail);}
  }
  private boolean record(String source,Rule.Result result,long stamp,long token){
    long cents=result.cents;

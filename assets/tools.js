@@ -95,10 +95,12 @@ function diagnosis(a,b){
  '<div class="box"><h3>后台弹窗测试</h3><p>应用退到后台，3 秒后尝试弹出模拟确认窗，不写入账本。返回此页可查看窗口状态；若未获得焦点，请检查「后台弹出界面」权限。</p><div class="row"><button class="link" onclick="Ledger.testBackground()">开始后台测试'+chev('右')+'</button><button class="link" onclick="Ledger.settings(5)">检查后台弹出权限'+chev('右')+'</button></div></div>'+
  '<div class="box"><h3>漏记补录</h3><p>检查近 24 小时仍在通知栏的交易提醒。微信无金额消息只会加入待确认。</p><button class="link" onclick="checkPending()">检查支付宝通知'+chev('右')+'</button><button class="link" onclick="checkWx()">检查微信支付通知'+chev('右')+'</button><div id="pending"></div></div>'+
  '<div class="row"><h3>近期处理记录 · 共 '+events.length+' 条</h3><button class="link" onclick="Ledger.clearDiagnostics();diagLimit=50;refresh()">清空</button></div>'+
- '<p>仅在内存中保留最近 1000 条（含年月日与时分秒，满后按先进先出淘汰最早记录），进程结束后清空。模拟测试不计入这里。</p>'+
- (events.length?events.slice(0,diagLimit).map(([ts,src,type,reason])=>{
+ '<p>仅在内存中保留最近 1000 条记录，含时间与消息摘要。点击摘要展开原文排查规则（最多 400 字）。进程结束后清空。</p>'+
+ (events.length?events.slice(0,diagLimit).map(([ts,src,type,reason,detail])=>{
    const d=new Date(ts)
-   return '<div class="box event"><small>'+day(d)+' '+time(d)+':'+pad(d.getSeconds())+' · '+escapeText(src)+' · '+escapeText(type)+'</small><h3>'+escapeText(reason)+'</h3></div>'
+   return '<div class="box event"><small>'+day(d)+' '+time(d)+':'+pad(d.getSeconds())+' · '+escapeText(src)+' · '+escapeText(type)+'</small><h3>'+escapeText(reason)+'</h3>'+
+     (detail?'<details class="eventDetail"><summary class="eventSummary"><span class="eventPreview">'+escapeText(detail.replace(/\n+/g,' · '))+'</span><span class="eventToggle" aria-hidden="true"></span></summary>'+
+       '<pre class="eventRaw">'+escapeText(detail)+'</pre><div class="eventDetailAct"><button type="button" class="link eventCopy" onclick="copyDiagDetail(this)">复制原文</button></div></details>':'')+'</div>'
  }).join('')+(events.length>diagLimit?'<button class="link more" id="diagMore" onclick="diagLimit+=100;refresh()">加载更多 · 剩余 '+(events.length-diagLimit)+' 条</button>':''):'<div class="box"><h3>暂无识别记录</h3><p>付款后返回这里查看。若仍为空，请检查付款通知是否包含详情，以及成功页是否有可读取的文字。</p></div>')
  if(diagChecked)renderSelfCheck(events)
 }
@@ -106,6 +108,16 @@ function runSelfCheck(){
  diagChecked=true
  const [,,events]=JSON.parse(Ledger.diagnostics())
  renderSelfCheck(events)
+}
+async function copyDiagDetail(btn){
+ const text=btn.closest('.eventDetail').querySelector('.eventRaw').textContent
+ try{
+   if(Ledger.copy)Ledger.copy(text)
+   else await navigator.clipboard.writeText(text)
+ }catch(e){toast('复制失败，请手动复制');return}
+ toast('已复制消息原文')
+ btn.textContent='已复制 ✓'
+ setTimeout(()=>{if(btn.isConnected)btn.textContent='复制原文'},1800)
 }
 function copyDiagReport(btn){
  if(!lastDiagText)return

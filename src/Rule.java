@@ -3,6 +3,42 @@ import java.util.regex.*;
 import java.math.BigDecimal;
 
 class Rule {
+ static final int DIAG_MAX=400;
+ private static String cleanDiagnostic(String raw){
+   if(raw==null)return "";
+   StringBuilder out=new StringBuilder();
+   int end=0;
+   for(int i=0;i<raw.length();i++){
+     char c=raw.charAt(i);
+     if(c=='\r'||c=='\n'){
+       if(end>0){out.setLength(end);out.append('\n');}
+       continue;
+     }
+     if(c=='\t')c=' ';
+     if(c<32||c==127)continue;
+     boolean space=Character.isWhitespace(c)||Character.isSpaceChar(c);
+     if(space&&(out.length()==0||out.charAt(out.length()-1)=='\n'))continue;
+     out.append(c);
+     if(!space)end=out.length();
+   }
+   return out.substring(0,end);
+ }
+ static String clipDiagnostic(String raw){
+   String text=cleanDiagnostic(raw);
+   if(text.length()<=DIAG_MAX)return text;
+   String suffix="…（共 "+text.length()+" 字）";
+   int end=DIAG_MAX-suffix.length();
+   if(Character.isHighSurrogate(text.charAt(end-1)))end--;
+   while(end>0&&(Character.isWhitespace(text.charAt(end-1))||Character.isSpaceChar(text.charAt(end-1))))end--;
+   return text.substring(0,end)+suffix;
+ }
+ static String formatNotification(String title,String body,boolean message){
+   title=cleanDiagnostic(title).replace('\n',' ');
+   body=cleanDiagnostic(body);
+   if(title.isEmpty()&&body.isEmpty())return "";
+   String header=title.isEmpty()?"":"标题："+title+(message?" [消息]":"")+"\n";
+   return clipDiagnostic(header+"正文："+(body.isEmpty()?"（空）":body));
+ }
  static String channel(String pkg){
    if("com.tencent.mm".equals(pkg)) return "微信";
    if("com.eg.android.AlipayGphone".equals(pkg)) return "支付宝";
@@ -39,6 +75,7 @@ class Rule {
  private static final Pattern multiple=Pattern.compile(
    "(?:你|您)有一笔\\s*"+debitNumber+"\\s*元的(?:免密|自动)?(?:支出|扣款|付款|消费)"+
    "|(?:另付|另需支付|另支付|再付|还需支付)\\s*:?\\s*"+secondAmount+
+   "|\\n\\s*(?:(?:\\[[1-9][0-9]*条\\]|【[1-9][0-9]*条】)\\s*)?(?:微信支付\\s*:?\\s*)?(?:已支付|已付款|支付成功|付款成功|扣款成功|实付|支出|扣款|付款|支付)(?:成功|金额)?\\s*:?\\s*"+secondAmount+
    "|^[,;、()\\s]+(?:(?:实付|付款|支付|支出|扣款|消费)(?:成功|金额)?\\s*:?\\s*)?"+secondAmount);
  private static final Pattern discountTail=Pattern.compile("^[,;、(\\s]*优惠");
  private static final Pattern merchantField=Pattern.compile("(?:商户名称|商户|收款方|交易对方)\\s*:\\s*([^,;。!\\n]{1,60})");
@@ -47,7 +84,8 @@ class Rule {
  private static final Pattern validAmount=Pattern.compile(num);
  private static final Pattern promoTail=Pattern.compile("(?s).*(?:券|红包|福利|抽奖|促销|满减).*");
  private static final Pattern wxMessages=Pattern.compile("微信支付\\s*发来\\s*[1-9][0-9]*\\s*条消息");
- private static final Pattern wxVoucher=Pattern.compile("^微信支付[:：]\\s*(?:微信)?(?:支付|付款)凭证\\s*$");
+ private static final Pattern wxLead=Pattern.compile("^(?:(?:\\[[1-9][0-9]*条\\]|【[1-9][0-9]*条】)\\s*)?(?:微信支付(?:\\s*:\\s*|\\s+))?");
+ private static final Pattern wxVoucher=Pattern.compile("^(?:(?:\\[[1-9][0-9]*条\\]|【[1-9][0-9]*条】)\\s*)?微信支付[:：]\\s*(?:微信)?(?:支付|付款)凭证\\s*$");
  private static final Pattern wxTitle=Pattern.compile("微信支付|微信支付凭证|微信支付\\s*[-·]\\s*(?:支付|扣款)成功");
  private static final Pattern aliTitle=Pattern.compile("交易提醒|支付宝|支付宝支付助手|支付成功|付款成功|支出提醒|支付宝通知|免密支付|自动扣款|扣款提醒|消费提醒");
  private static final Pattern messageTitle=Pattern.compile("微信支付|微信支付凭证|支付宝支付助手|交易提醒");
@@ -116,6 +154,7 @@ class Rule {
      return new Result("非支付来源标题，已忽略");
    if(message&&!messageTitle.matcher(title).matches())return new Result("聊天消息，已忽略");
    if(body.length()>5000)return new Result("内容过长，已跳过");
+   if(wx)body=wxLead.matcher(body).replaceFirst("").trim();
    if(contract.matcher(body).find())return new Result("免密签约或提醒消息，已忽略");
    Result debit=debit(body);
    if(debit!=null)return debit;

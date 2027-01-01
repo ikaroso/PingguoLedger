@@ -147,6 +147,17 @@ label select{padding:11px 12px;border-radius:12px;background:var(--surface-soft)
 .wide{width:100%;margin-top:14px}
 #report{background:var(--green-soft);border-color:var(--line)}
 #report h2{margin:8px 0}
+.eventDetail{min-width:0;max-width:100%;margin-top:8px;border-top:1px solid var(--line)}
+.eventSummary{display:flex;align-items:center;gap:10px;min-width:0;min-height:36px;cursor:pointer;list-style:none;color:var(--sub);font-size:13px}
+.eventSummary::-webkit-details-marker{display:none}
+.eventPreview{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.eventToggle{flex:none;color:var(--green-ink);font-weight:600;transition:opacity var(--t-fast) var(--ease-out)}
+.eventSummary:active .eventToggle{opacity:.6}
+.eventToggle::before{content:"原文"}
+.eventDetail[open] .eventToggle::before{content:"收起"}
+.eventRaw{margin:4px 0 0;padding:10px 12px;max-width:100%;border-radius:12px;background:var(--surface-soft);color:var(--ink);font:inherit;font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.eventDetailAct{display:flex;justify-content:flex-end}
+.eventDetailAct .eventCopy{min-height:36px;font-size:13px;color:var(--green-ink)}
 .event{margin-bottom:8px;padding:14px 18px}
 .event h3{font-size:15px;margin-top:4px}
 .bill{touch-action:pan-y;user-select:none;-webkit-user-select:none}
