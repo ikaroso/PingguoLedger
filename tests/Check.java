@@ -139,11 +139,49 @@ public class Check {
    expect(NoticeSummary.amount(-1).equals("−0.01"));
  }
  static void aggregatedWechat(){
+   for(String[] t:new String[][]{
+     {"微信","微信支付","(3条新消息) 微信支付: 已支付¥100.00","10000","其他"},
+     {"微信","微信支付","2条新消息 沙县小吃（安庆居店）：已支付¥100.00","10000","餐饮"},
+     {"微信","微信支付","【新通知】你在瑞幸咖啡已支付¥18.00","1800","餐饮"},
+     {"支付宝","支付宝","超市 支付成功 ￥12.80","1280","购物"},
+     {"微信","微信支付","订单8899\n沙县小吃（安庆居店）\n付款金额：¥32.50","3250","餐饮"},
+     {"微信","微信支付","支付凭证\n麦当劳\n实付¥42.00","4200","餐饮"},
+     {"微信","微信支付","您今日12:22在星巴克已支付¥35.00","3500","餐饮"},
+     {"微信","微信支付 (2条)","已支付¥100.00","10000","其他"},
+     {"支付宝","交易提醒 (2)","【提醒】你有一笔12.80元的支出","1280","其他"}
+   }){
+     Rule.Result r=Rule.notification(t[0],t[1],t[2],false);
+     if(r.prompt||r.cents!=Long.parseLong(t[3])||!t[4].equals(r.category))
+       throw new AssertionError(t[2]+" "+r.cents+" "+r.category);
+     n++;
+   }
+   reminder("满记甜品 已支付¥28.00",2800);
+   reminder("可口可乐 支出¥3.50",350);
+   reminder("未来商店 付款成功 ¥20.00",2000);
+   expect(Rule.notification("微信","微信","2条未读 · 微信支付：支付凭证",true).prompt);
+   expect(Rule.notification("支付宝","交易提醒","【提醒】你有一笔***元的支出，点击领5元话费券",false).prompt);
+   for(String body:new String[]{"美团外卖 扣款成功，查看详情","2条未读 · 微信支付：支付凭证","支付成功 ¥100.00，实付¥95.00"}){
+     Rule.Result r=Rule.notification("微信","微信支付",body,false);
+     expect(r.prompt&&!r.known());
+   }
+   for(String body:new String[]{"好友说: 已支付¥100","好友说：扣款成功，查看详情","上月实付¥100","预算支出¥100"}){
+     Rule.Result r=Rule.notification("支付宝","付款成功",body,false);
+     expect(!r.known()&&!r.prompt);
+   }
+   reminder("你有一笔20.30元的支出，可领2元券",2030);
+   reminder("你有一笔15.00元的支出，可在设置中关闭提醒",1500);
+   reminder("你有一笔16.80元的支出，领券失败",1680);
+   reminder("你有一笔16.80元的支出，再支出100元 即可领券",1680);
+   expect(Rule.notification("微信","微信支付","已支付¥100.00，可领取优惠券",false).cents==10000);
+   expect(!Rule.notification("微信","微信","小明：微信支付：支付凭证",true).prompt);
+   expect(!Rule.notification("微信","微信","¥15 · 微信支付：支付凭证",true).prompt);
+   expect(Rule.notification("微信","[2条]微信支付","已支付¥10",true).cents==1000);
+   check("【标签】微信支付：订单 你向早餐店付款9.50元",false,950);
    String banner="[2条]微信支付: 已支付¥100.00";
    for(boolean msg:new boolean[]{false,true}){
      Rule.Result r=Rule.notification("微信","微信支付",banner,msg);
      expect(r.cents==10000&&!r.prompt);
-     for(String title:new String[]{"小明","微信"})
+     for(String title:new String[]{"小明","微信","微信支付助手"})
        expect(!Rule.notification("微信",title,banner,msg).known()&&!Rule.notification("微信",title,banner,msg).prompt);
    }
    for(String body:new String[]{"【12条】 微信支付 ： 已付款 ￥１，２００．５０","[3条]支付成功1200.50元","微信支付　已支付¥1200.50","[2条]微信支付: 免密扣款成功1200.50元"})
@@ -160,7 +198,14 @@ public class Check {
    }
    Rule.Result page=Rule.inspect("支付成功\n沙县小吃（安庆居店）\n¥ 100.00\n返回商家",true);
    expect(page.cents==10000&&"餐饮".equals(page.category));
-   for(String body:new String[]{"[0条]微信支付: 已支付¥100","[2条]好友: 已支付¥100","[2条]微信支付: 收款成功12元",
+   for(String body:new String[]{
+       "好友说: 已支付¥100.00","有人说已支付¥100.00","示例：已支付¥100.00","模拟：付款成功 ¥50",
+       "本月已支付¥100.00","上月实付¥100.00","累计已支付¥100.00","今日共3笔支出合计¥100.00",
+       "账单汇总\n实付¥100.00","记账日报，已支付¥100.00","预算支出¥100.00","总支出¥100.00",
+       "净支出¥100.00","计划支出¥100.00","未支付¥100.00","待支付金额：¥100.00","可支出¥100.00",
+       "交易失败，已支付¥100.00","已退款：实付¥100.00","收款成功：已支付¥100.00","支付金额：¥100.00（已取消）",
+       "好友说扣款成功，查看详情","本月免密扣款","支出100元即可领券","支出100元 即可领券","实付100元 就能抽奖","支付成功100元 即可领券",
+       "[2条]微信支付: 收款成功12元",
        "[2条]微信支付: 已支付¥12，已退款","[2条]微信支付: 支付失败12元","[2条]微信支付: 营销活动满12元减3元",
        "[2条]微信支付: 付款成功后可领券12元","[2条]微信支付: 免密支付签约成功","[2条]微信支付: 本月支出汇总12元",
        "[2条]微信支付: 免密支付设置已更新"}){
